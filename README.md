@@ -5,6 +5,7 @@
 ## 專案文件
 
 - [願景與開發路線圖](knowledge/plan.md)
+- [場外生涯循環原型](knowledge/meta-loop.md)
 - [專案 Pages 網站](index.html)
 
 ## GitHub Pages

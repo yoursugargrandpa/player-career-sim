@@ -1,0 +1,229 @@
+extends Control
+
+const CareerEngine = preload("res://scripts/career_engine.gd")
+
+var page: VBoxContainer
+var name_input: LineEdit
+
+func _ready() -> void:
+	CareerBridge.load_career()
+	_build()
+
+func _build() -> void:
+	var background := ColorRect.new()
+	background.color = Color("#101a22")
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(background)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 40)
+	margin.add_theme_constant_override("margin_right", 40)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 30)
+	add_child(margin)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(scroll)
+	page = VBoxContainer.new()
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 12)
+	scroll.add_child(page)
+	_refresh()
+
+func _refresh() -> void:
+	for child in page.get_children():
+		child.queue_free()
+	if not CareerBridge.has_career():
+		_build_new_career()
+		return
+	_build_dashboard()
+
+func _build_new_career() -> void:
+	_add_label("PLAYER CAREER SIMULATOR", 30, Color("#f4f1de"))
+	_add_label("從 17 歲青訓球員開始，訓練、比賽並建立你的職業生涯。", 18, Color("#b7c9c8"))
+	_add_label("此原型使用虛構球隊與球員資料。", 14, Color("#92a6a8"))
+	name_input = LineEdit.new()
+	name_input.placeholder_text = "球員姓名"
+	name_input.text = "Alex Taylor"
+	name_input.custom_minimum_size.y = 42
+	page.add_child(name_input)
+	_add_button("開始新生涯", func():
+		CareerBridge.new_career(name_input.text)
+		_refresh()
+	)
+	if FileAccess.file_exists("user://career_save.json"):
+		_add_button("讀取存檔", func():
+			if CareerBridge.load_career(): _refresh()
+		)
+
+func _build_dashboard() -> void:
+	var state: Dictionary = CareerBridge.state
+	var player: Dictionary = state.player
+	var club := _club_name(str(player.club_id))
+	var league := "頂級聯賽" if int(_club(str(player.club_id)).league) == 0 else "次級聯賽"
+	_add_label("CAREER HUB  ·  %s" % CareerEngine.date_label(state), 26, Color("#f4f1de"))
+	_add_label("%s  ·  %d 歲  ·  %s  ·  OVR %d  ·  %s / %s" % [player.name, player.age, player.position, CareerEngine.player_overall(state), club, league], 18, Color("#d6e2d1"))
+	_add_label("體能 %.0f   狀態 %.0f   士氣 %.0f   教練信任 %.0f   傷停 %d 日" % [player.fitness, player.sharpness, player.morale, player.coach_trust, player.injury_days], 16, Color("#a8c7b5"))
+	_add_label("生涯等級 %d  ·  XP %d  ·  可用能力點 %d  ·  動態潛力 %d" % [player.level, player.xp, player.skill_points, player.dynamic_potential], 15, Color("#e5c77b"))
+	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  獎盃 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies], 15, Color("#d6e2d1"))
+	_add_separator()
+	_add_label("本週安排：%s" % _training_name(str(player.training_focus)), 18, Color("#f4f1de"))
+	var training_row := HBoxContainer.new()
+	page.add_child(training_row)
+	_add_button_to(training_row, "技術訓練", func(): _set_training("technical"))
+	_add_button_to(training_row, "體能訓練", func(): _set_training("physical"))
+	_add_button_to(training_row, "戰術／心理", func(): _set_training("mental"))
+	_add_button_to(training_row, "休息恢復", func(): _set_training("rest"))
+	if int(player.skill_points) > 0:
+		var skill_row := HBoxContainer.new()
+		page.add_child(skill_row)
+		_add_button_to(skill_row, "+速度", func(): _spend_point("pace"))
+		_add_button_to(skill_row, "+射門", func(): _spend_point("finishing"))
+		_add_button_to(skill_row, "+傳球", func(): _spend_point("short_pass"))
+		_add_button_to(skill_row, "+體能", func(): _spend_point("stamina"))
+	_add_separator()
+	_build_pending_event(state)
+	_build_fixture_actions(state)
+	_add_label("聯賽積分榜 · %s" % league, 19, Color("#f4f1de"))
+	_build_table(state, int(_club(str(player.club_id)).league))
+	_add_label("射手榜 · 進球 / 助攻", 17, Color("#f4f1de"))
+	var scorers := CareerEngine.sorted_scorers(state)
+	if scorers.is_empty():
+		_add_label("本賽季尚無已登記的進球。", 14, Color("#92a6a8"))
+	else:
+		for index in range(mini(5, scorers.size())):
+			var scorer: Dictionary = scorers[index]
+			_add_label("%d. %s  ·  %d 球 / %d 助攻" % [index + 1, scorer.name, scorer.goals, scorer.assists], 14, Color("#c4d0cc"))
+	_add_separator()
+	var actions := HBoxContainer.new()
+	page.add_child(actions)
+	_add_button_to(actions, "推進 1 天", func():
+		CareerBridge.advance_day()
+		_refresh()
+	)
+	_add_button_to(actions, "快轉至下一事件", func():
+		CareerBridge.advance_to_event()
+		_refresh()
+	)
+	_add_button_to(actions, "儲存生涯", func():
+		CareerBridge.save_career()
+		_add_label("已儲存到本機 user://career_save.json", 14, Color("#9fd6ad"))
+	)
+	_add_label("背景賽事以攻／中／防戰力與 Poisson 進球模型模擬；此原型的球隊、賽程和事件均為虛構資料。", 13, Color("#92a6a8"))
+
+func _build_pending_event(state: Dictionary) -> void:
+	var event: Dictionary = state.pending_event
+	if event.is_empty(): return
+	_add_separator()
+	var row := HBoxContainer.new()
+	page.add_child(row)
+	match str(event.type):
+		"transfer_offer":
+			var offer_label := "轉會邀請" if not bool(event.get("negotiated", false)) else "談判後條件"
+			_add_label_to(row, "%s：%s  ·  週薪 £%d" % [offer_label, event.club_name, event.wage], 17, Color("#e5c77b"))
+			if not bool(event.get("negotiated", false)):
+				_add_button_to(row, "談判薪資", func(): CareerBridge.resolve_event("negotiate"); _refresh())
+			_add_button_to(row, "接受轉會", func(): CareerBridge.resolve_event("accept"); _refresh())
+			_add_button_to(row, "婉拒", func(): CareerBridge.resolve_event("decline"); _refresh())
+		"international_callup":
+			_add_label_to(row, "國家隊徵召：%s" % event.team, 17, Color("#e5c77b"))
+			_add_button_to(row, "接受徵召", func(): CareerBridge.resolve_event("accept"); _refresh())
+			_add_button_to(row, "婉拒", func(): CareerBridge.resolve_event("decline"); _refresh())
+		"media":
+			_add_label_to(row, str(event.headline), 17, Color("#e5c77b"))
+			_add_button_to(row, "冷靜回應", func(): CareerBridge.resolve_event("calm"); _refresh())
+			_add_button_to(row, "強硬回應", func(): CareerBridge.resolve_event("bold"); _refresh())
+
+func _build_fixture_actions(state: Dictionary) -> void:
+	var fixture: Dictionary = state.pending_fixture
+	if fixture.is_empty():
+		fixture = _next_fixture(state)
+		if fixture.is_empty():
+			_add_label("目前沒有待處理賽事。推進日曆以進入下一輪。", 16, Color("#b7c9c8"))
+			return
+	var actions := HBoxContainer.new()
+	page.add_child(actions)
+	var is_pending: bool = not state.pending_fixture.is_empty()
+	_add_label_to(actions, ("今日賽事：" if is_pending else "下一場：") + CareerEngine.fixture_label(state, fixture), 17, Color("#b7c9c8"))
+	if is_pending:
+		if int(state.player.injury_days) <= 0:
+			_add_button_to(actions, "進入比賽", func(): _enter_match())
+		else:
+			_add_label_to(actions, "傷停中，無法出賽。", 15, Color("#e6a69e"))
+		_add_button_to(actions, "模擬賽果／替補未上場", func(): CareerBridge.simulate_unused_substitute(); _refresh())
+
+func _build_table(state: Dictionary, league_id: int) -> void:
+	_add_label("#   球隊                         賽   勝   和   敗    +/-   分", 14, Color("#92a6a8"))
+	var table := CareerEngine.sorted_table(state, league_id)
+	for index in range(table.size()):
+		var row: Dictionary = table[index]
+		var club: Dictionary = row.club
+		var stats: Dictionary = row.stats
+		var mark := " ▶" if str(club.id) == str(state.player.club_id) else ""
+		_add_label("%2d  %-24s %2d   %2d   %2d   %2d   %+3d   %2d%s" % [index + 1, club.name, stats.played, stats.won, stats.drawn, stats.lost, stats.gd, stats.points, mark], 14, Color("#f2e8cf") if mark != "" else Color("#c4d0cc"))
+
+func _enter_match() -> void:
+	var payload := CareerBridge.prepare_match()
+	if payload.is_empty(): return
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+func _next_fixture(state: Dictionary) -> Dictionary:
+	var candidates: Array = []
+	for fixture in state.fixtures:
+		if not fixture.played and (str(fixture.home) == str(state.player.club_id) or str(fixture.away) == str(state.player.club_id)):
+			candidates.append(fixture)
+	if candidates.is_empty(): return {}
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.date_day) < int(b.date_day))
+	return candidates[0]
+
+func _set_training(focus: String) -> void:
+	CareerBridge.set_training_focus(focus)
+	_refresh()
+
+func _spend_point(attribute: String) -> void:
+	CareerBridge.spend_skill_point(attribute)
+	_refresh()
+
+func _club(club_id: String) -> Dictionary:
+	for club in CareerBridge.state.clubs:
+		if str(club.id) == club_id: return club
+	return CareerBridge.state.clubs[0]
+
+func _club_name(club_id: String) -> String:
+	return str(_club(club_id).name)
+
+func _training_name(focus: String) -> String:
+	return {"technical": "技術", "physical": "體能", "mental": "戰術／心理", "rest": "休息"}.get(focus, focus)
+
+func _add_separator() -> void:
+	var line := HSeparator.new()
+	page.add_child(line)
+
+func _add_label(text: String, size: int = 16, color: Color = Color.WHITE) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	page.add_child(label)
+	return label
+
+func _add_label_to(parent: Control, text: String, size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	parent.add_child(label)
+	return label
+
+func _add_button(text: String, callback: Callable) -> Button:
+	return _add_button_to(page, text, callback)
+
+func _add_button_to(parent: Control, text: String, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(0, 38)
+	button.pressed.connect(callback)
+	parent.add_child(button)
+	return button

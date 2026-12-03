@@ -5,7 +5,11 @@ config_version=5
 [application]
 
 config/name="Player Career Sim - Match Prototype"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/career.tscn"
+
+[autoload]
+
+CareerBridge="*res://scripts/career_bridge.gd"
 
 [display]
 
