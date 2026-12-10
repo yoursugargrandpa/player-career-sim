@@ -12,6 +12,7 @@
 - Two eight-club divisions play home-and-away schedules. Standings rank by points, goal difference, goals scored, then head-to-head result; two clubs are promoted and relegated each season.
 - A 16-club domestic knockout cup shares the calendar. Non-player matches use club attack, midfield, and defense ratings, a home modifier, and a Poisson goal model; generated results include fictional scorers and assists.
 - The player may play the scheduled match or simulate it as an unused substitute. Match fitness, sprint load, rest, training, and random injury recovery feed into later fixtures.
+- Personal physio level 0–4 can be upgraded with cash. Its recurring fee is paid weekly; it improves daily fitness recovery, reduces match injury risk, and shortens the injury duration roll.
 - Weekly training raises a focused attribute. Match XP and performance create levels and spendable skill points. Dynamic potential reacts to performance; annual growth emphasizes physical/technical development through age 23, technical/mental development through 30, and age-scaled decline after 30.
 - The calendar can advance one day or stop at the next fixture/event. Event prototypes include media responses, youth call-ups, and transfer offers with a wage negotiation choice.
 - Career-choice events now have a data-driven condition/phase/priority/cooldown/season-limit pipeline. Event 1 is integrated with personality, teammate relationships, coach style, fitness, cash, and v3 save migration; the other 19 designed events remain pending.

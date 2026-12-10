@@ -82,6 +82,12 @@ func divest(investment_type: String) -> int:
 		save_career()
 	return proceeds
 
+func upgrade_physio() -> bool:
+	if state.is_empty() or not CareerEngine.upgrade_physio(state):
+		return false
+	save_career()
+	return true
+
 func spend_skill_point(attribute: String) -> bool:
 	if state.is_empty() or attribute not in CareerEngine.ATTRIBUTE_KEYS:
 		return false

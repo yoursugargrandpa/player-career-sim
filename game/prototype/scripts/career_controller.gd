@@ -93,6 +93,14 @@ func _build_dashboard() -> void:
 		_add_button_to(investment_row, "撤回穩健本金", func(): CareerBridge.divest("conservative"); _refresh())
 	if int(finances.aggressive_principal_eur) > 0:
 		_add_button_to(investment_row, "撤回進取本金", func(): CareerBridge.divest("aggressive"); _refresh())
+	var physio := CareerEngine.physio_info(finances)
+	_add_label("私人理療 Lv.%d  ·  週費 €%d  ·  恢復 +%d%%  ·  傷病風險 -%d%%  ·  復健天數 -%d%%" % [physio.level, physio.weekly_cost, physio.recovery_bonus_percent, physio.injury_reduction_percent, physio.rehab_reduction_percent], 14, Color("#c4d0cc"))
+	if not physio.is_max_level:
+		_add_label("升至 Lv.%d：建置 €%d，之後每週 €%d" % [physio.level + 1, physio.next_setup_cost, physio.next_weekly_cost], 13, Color("#92a6a8"))
+		if int(finances.balance_eur) >= int(physio.next_setup_cost):
+			_add_button("升級私人理療團隊", func(): CareerBridge.upgrade_physio(); _refresh())
+		else:
+			_add_label("目前現金不足以支付此級別建置費。", 13, Color("#e6a69e"))
 	_add_separator()
 	_add_label("本週安排：%s" % _training_name(str(player.training_focus)), 18, Color("#f4f1de"))
 	var training_row := HBoxContainer.new()

@@ -25,6 +25,11 @@ const ATTRIBUTE_KEYS := ["pace", "acceleration", "stamina", "strength", "agility
 const PHYSICAL_KEYS := ["pace", "acceleration", "stamina", "strength", "agility"]
 const TECHNICAL_KEYS := ["ball_control", "dribbling", "first_touch", "short_pass", "long_pass", "crossing", "finishing", "shot_power", "curve", "heading"]
 const CUP_DAYS := [8, 36, 64, 92]
+const PHYSIO_WEEKLY_COSTS := [0, 1200, 4500, 14000, 38000]
+const PHYSIO_SETUP_COSTS := [0, 0, 0, 0, 250000]
+const PHYSIO_RECOVERY_BONUS := [0.0, 0.10, 0.20, 0.32, 0.45]
+const PHYSIO_INJURY_REDUCTION := [0.0, 0.06, 0.14, 0.22, 0.32]
+const PHYSIO_REHAB_REDUCTION := [0.0, 0.0, 0.10, 0.20, 0.30]
 
 static func create_career(player_name: String) -> Dictionary:
 	var attributes: Dictionary = {}
@@ -115,6 +120,7 @@ static func _default_finances() -> Dictionary:
 		"pending_performance_bonus_eur": 0,
 		"conservative_principal_eur": 0,
 		"aggressive_principal_eur": 0,
+		"physio_level": 0,
 		"professional_team_weekly_eur": 0,
 		"living_cost_weekly_eur": 300,
 		"agent_level": 1,
@@ -154,14 +160,16 @@ static func advance_one_day(state: Dictionary) -> void:
 	player["injury_days"] = maxi(0, int(player["injury_days"]) - 1)
 	var focus: String = player["training_focus"]
 	var training_day := int(state["day"]) % 7 == 0
+	var physio_level := clampi(int(state["finances"]["physio_level"]), 0, PHYSIO_RECOVERY_BONUS.size() - 1)
+	var recovery_multiplier := 1.0 + PHYSIO_RECOVERY_BONUS[physio_level]
 	if focus == "rest":
-		player["fitness"] = minf(100.0, float(player["fitness"]) + 3.8)
+		player["fitness"] = minf(100.0, float(player["fitness"]) + 3.8 * recovery_multiplier)
 		player["sharpness"] = maxf(35.0, float(player["sharpness"]) - 0.25)
 	elif training_day:
 		player["fitness"] = maxf(0.0, float(player["fitness"]) - (4.5 if focus == "physical" else 2.2))
 		player["sharpness"] = minf(100.0, float(player["sharpness"]) + 1.4)
 	else:
-		player["fitness"] = minf(100.0, float(player["fitness"]) + 1.0)
+		player["fitness"] = minf(100.0, float(player["fitness"]) + recovery_multiplier)
 		player["sharpness"] = minf(100.0, float(player["sharpness"]) + 0.22)
 	if training_day:
 		_apply_training(state, focus)
@@ -231,6 +239,37 @@ static func divest(state: Dictionary, investment_type: String) -> int:
 	_append_finance_entry(finances, {"date": date_label(state), "type": "investment_sale", "investment": investment_type, "amount_eur": principal})
 	state["finances"] = finances
 	return principal
+
+static func upgrade_physio(state: Dictionary) -> bool:
+	var finances: Dictionary = state["finances"]
+	var current_level := clampi(int(finances["physio_level"]), 0, PHYSIO_WEEKLY_COSTS.size() - 1)
+	if current_level >= PHYSIO_WEEKLY_COSTS.size() - 1:
+		return false
+	var next_level := current_level + 1
+	var setup_cost := PHYSIO_SETUP_COSTS[next_level]
+	if int(finances["balance_eur"]) < setup_cost:
+		return false
+	finances["balance_eur"] = int(finances["balance_eur"]) - setup_cost
+	finances["physio_level"] = next_level
+	finances["professional_team_weekly_eur"] = PHYSIO_WEEKLY_COSTS[next_level]
+	if setup_cost > 0:
+		_append_finance_entry(finances, {"date": date_label(state), "type": "team_setup", "team": "physio", "amount_eur": -setup_cost})
+	state["finances"] = finances
+	return true
+
+static func physio_info(finances: Dictionary) -> Dictionary:
+	var level := clampi(int(finances.get("physio_level", 0)), 0, PHYSIO_WEEKLY_COSTS.size() - 1)
+	var next_level := mini(level + 1, PHYSIO_WEEKLY_COSTS.size() - 1)
+	return {
+		"level": level,
+		"weekly_cost": PHYSIO_WEEKLY_COSTS[level],
+		"recovery_bonus_percent": roundi(PHYSIO_RECOVERY_BONUS[level] * 100.0),
+		"injury_reduction_percent": roundi(PHYSIO_INJURY_REDUCTION[level] * 100.0),
+		"rehab_reduction_percent": roundi(PHYSIO_REHAB_REDUCTION[level] * 100.0),
+		"next_weekly_cost": PHYSIO_WEEKLY_COSTS[next_level],
+		"next_setup_cost": PHYSIO_SETUP_COSTS[next_level],
+		"is_max_level": level >= PHYSIO_WEEKLY_COSTS.size() - 1
+	}
 
 static func _settle_quarterly_investments(state: Dictionary) -> void:
 	var finances: Dictionary = state["finances"]
@@ -479,9 +518,12 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 	var stamina_loss := float(minutes) * 0.22 + float(events.get("sprint_load_seconds", 0.0)) * 0.012
 	player["fitness"] = maxf(8.0, float(player.fitness) - stamina_loss)
 	var injury_risk := 0.006 + maxf(0.0, 55.0 - float(player.fitness)) * 0.0015 + maxf(0, minutes - 75) * 0.00025
+	var physio_level := clampi(int(state["finances"]["physio_level"]), 0, PHYSIO_INJURY_REDUCTION.size() - 1)
+	injury_risk *= 1.0 - PHYSIO_INJURY_REDUCTION[physio_level]
 	var rng := _rng(state)
 	if minutes > 0 and rng.randf() < injury_risk:
-		player["injury_days"] = rng.randi_range(7, 70 if float(player.fitness) < 35.0 else 28)
+		var base_injury_days := rng.randi_range(7, 70 if float(player.fitness) < 35.0 else 28)
+		player["injury_days"] = maxi(1, ceili(float(base_injury_days) * (1.0 - PHYSIO_REHAB_REDUCTION[physio_level])))
 		stats["injuries"] = int(stats.injuries) + 1
 		state["history"].append({"date": date_label(state), "event": "injury", "days": int(player.injury_days)})
 	player["sharpness"] = minf(100.0, float(player.sharpness) + (8.0 if minutes > 0 else -2.0))
