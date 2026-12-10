@@ -49,8 +49,8 @@ static func create_career(player_name: String) -> Dictionary:
 		league_teams[str(club.league)].append(club.id)
 		standings[club.id] = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "gf": 0, "ga": 0, "gd": 0, "points": 0}
 	var state := {
-		"schema_version": 3,
-		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "personality": {"professionalism": 50.0, "team_orientation": 50.0, "match_mentality": 50.0, "ambition": 50.0}, "relationships": {"leader": 50.0, "partner": 50.0, "rival": 50.0}, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
+		"schema_version": 4,
+		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "poor_form_streak": 0, "long_term_load": 25.0, "next_match_injury_risk_multiplier": 1.0, "personality": {"professionalism": 50.0, "team_orientation": 50.0, "match_mentality": 50.0, "ambition": 50.0}, "relationships": {"leader": 50.0, "partner": 50.0, "rival": 50.0}, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
 		"coach_style": "strict",
 		"finances": _default_finances(),
 		"season": 2027,
@@ -101,13 +101,16 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 	for key in relationship_defaults:
 		if not relationships.has(key): relationships[key] = relationship_defaults[key]
 	player["relationships"] = relationships
+	if not player.has("poor_form_streak"): player["poor_form_streak"] = 0
+	if not player.has("long_term_load"): player["long_term_load"] = 25.0
+	if not player.has("next_match_injury_risk_multiplier"): player["next_match_injury_risk_multiplier"] = 1.0
 	state["player"] = player
 	if not state.has("coach_style"): state["coach_style"] = "strict"
 	var event_state: Dictionary = state.get("event_state", {})
 	if not event_state.has("cooldown_until_day"): event_state["cooldown_until_day"] = {}
 	if not event_state.has("season_counts"): event_state["season_counts"] = {}
 	state["event_state"] = event_state
-	state["schema_version"] = 3
+	state["schema_version"] = 4
 	return state
 
 static func _default_finances() -> Dictionary:
@@ -165,9 +168,11 @@ static func advance_one_day(state: Dictionary) -> void:
 	if focus == "rest":
 		player["fitness"] = minf(100.0, float(player["fitness"]) + 3.8 * recovery_multiplier)
 		player["sharpness"] = maxf(35.0, float(player["sharpness"]) - 0.25)
+		player["long_term_load"] = maxf(0.0, float(player["long_term_load"]) - 0.6)
 	elif training_day:
 		player["fitness"] = maxf(0.0, float(player["fitness"]) - (4.5 if focus == "physical" else 2.2))
 		player["sharpness"] = minf(100.0, float(player["sharpness"]) + 1.4)
+		player["long_term_load"] = minf(100.0, float(player["long_term_load"]) + 2.0)
 	else:
 		player["fitness"] = minf(100.0, float(player["fitness"]) + recovery_multiplier)
 		player["sharpness"] = minf(100.0, float(player["sharpness"]) + 0.22)
@@ -493,6 +498,9 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 	_apply_fixture_result(state, fixture, home_goals, away_goals, {})
 	var player: Dictionary = state["player"]
 	var stats: Dictionary = state["career_stats"]
+	if minutes > 0:
+		player["poor_form_streak"] = int(player["poor_form_streak"]) + 1 if rating < 6.4 else 0
+		player["long_term_load"] = minf(100.0, float(player["long_term_load"]) + float(minutes) * 0.035)
 	stats["appearances"] = int(stats.appearances) + (1 if minutes > 0 else 0)
 	stats["starts"] = int(stats.starts) + (1 if minutes >= 60 else 0)
 	stats["minutes"] = int(stats.minutes) + minutes
@@ -518,14 +526,19 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 	var stamina_loss := float(minutes) * 0.22 + float(events.get("sprint_load_seconds", 0.0)) * 0.012
 	player["fitness"] = maxf(8.0, float(player.fitness) - stamina_loss)
 	var injury_risk := 0.006 + maxf(0.0, 55.0 - float(player.fitness)) * 0.0015 + maxf(0, minutes - 75) * 0.00025
+	var load_excess := maxf(0.0, (float(player["long_term_load"]) - 50.0) / 40.0)
+	injury_risk *= 1.0 + load_excess * load_excess
 	var physio_level := clampi(int(state["finances"]["physio_level"]), 0, PHYSIO_INJURY_REDUCTION.size() - 1)
 	injury_risk *= 1.0 - PHYSIO_INJURY_REDUCTION[physio_level]
+	injury_risk *= float(player.get("next_match_injury_risk_multiplier", 1.0))
 	var rng := _rng(state)
 	if minutes > 0 and rng.randf() < injury_risk:
 		var base_injury_days := rng.randi_range(7, 70 if float(player.fitness) < 35.0 else 28)
 		player["injury_days"] = maxi(1, ceili(float(base_injury_days) * (1.0 - PHYSIO_REHAB_REDUCTION[physio_level])))
 		stats["injuries"] = int(stats.injuries) + 1
 		state["history"].append({"date": date_label(state), "event": "injury", "days": int(player.injury_days)})
+	if minutes > 0:
+		player["next_match_injury_risk_multiplier"] = 1.0
 	player["sharpness"] = minf(100.0, float(player.sharpness) + (8.0 if minutes > 0 else -2.0))
 	player["morale"] = clampf(float(player.morale) + (rating - 6.0) * 2.2, 0.0, 100.0)
 	player["coach_trust"] = clampf(float(player.coach_trust) + (rating - 6.0) * 1.5 + (1.5 if minutes >= 60 else -0.6), 0.0, 100.0)
