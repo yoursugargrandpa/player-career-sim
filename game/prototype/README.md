@@ -29,6 +29,8 @@ The match prototype is split into tuning, player attributes, movement, ball phys
 
 The prototype was loaded and its match flow was smoke-checked with the Godot 4.7.2 headless runtime. Interactive play, animation feel, balance, and performance on a target PC still need manual review.
 
+AI tactical targets are now reconsidered at 15 Hz in four staggered player groups while player movement and stamina remain on the 60 Hz physics tick. Soft-edged blob shadows follow all players and the ball; the ball shadow expands and fades with height. This is the active GDScript prototype path; the engine-independent C# budget helpers remain available for a future .NET match project. Target-PC frame-time and transparency-overdraw measurements are still pending.
+
 ## Career prototype
 
 The project now opens at a local career hub. Create a 17-year-old player, set a weekly training focus, advance the calendar, play or simulate fixtures, review a two-tier league table and domestic knockout cup, and respond to prototype media, call-up, and transfer events. Career data is stored as JSON at `user://career_save.json`. The match scene receives a player snapshot through the `CareerBridge` autoload and returns its score, rating, goals, assists, completed passes, interceptions, dribble moves, and sprint load. League teams, player names, offers, and call-ups are fictional graybox data; this is a systems prototype rather than a complete transfer, international, or media simulation.

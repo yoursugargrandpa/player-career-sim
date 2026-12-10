@@ -8,14 +8,17 @@ const TeamTactics = preload("res://scripts/systems/team_tactics.gd")
 const GoalkeeperAI = preload("res://scripts/systems/goalkeeper_ai.gd")
 const MatchRules = preload("res://scripts/systems/match_rules.gd")
 const TeamAI = preload("res://scripts/systems/team_ai.gd")
+const BlobShadow = preload("res://scripts/systems/blob_shadow.gd")
 const FIELD_WIDTH := Tuning.FIELD_WIDTH
 const FIELD_LENGTH := Tuning.FIELD_LENGTH
 const FIELD_HALF_WIDTH := Tuning.FIELD_HALF_WIDTH
 const FIELD_HALF_LENGTH := Tuning.FIELD_HALF_LENGTH
 const BALL_RADIUS := Tuning.BALL_RADIUS
+const AI_THINK_INTERVAL_TICKS := 4
 
 var players: Array[CharacterBody3D] = []
 var team_players: Array = [[], []]
+var ai_physics_frame := 0
 var human_player: CharacterBody3D
 var ball: RigidBody3D
 var holder: CharacterBody3D
@@ -264,6 +267,9 @@ func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Mate
 	body.set_meta("slide_timer", 0.0)
 	body.set_meta("action_state", "idle")
 	body.set_meta("ai_state", "hold_shape")
+	body.set_meta("ai_target", spawn)
+	body.set_meta("ai_sprinting", false)
+	body.set_meta("ai_think_slot", (shirt_number + team * 11) % AI_THINK_INTERVAL_TICKS)
 	var attributes: Resource = Attributes.new()
 	if is_human and CareerBridge.has_career():
 		var career_attributes: Dictionary = CareerBridge.match_player_attributes()
@@ -303,6 +309,7 @@ func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Mate
 	marker.visible = is_human
 	body.add_child(marker)
 	add_child(body)
+	_attach_blob_shadow(body, 0.92, 0.38)
 	return body
 
 func _has_player_property(resource: Resource, property_name: String) -> bool:
@@ -318,6 +325,16 @@ func _create_ball() -> void:
 	ball.continuous_cd = true
 	BallPhysics.configure(ball)
 	add_child(ball)
+	_attach_blob_shadow(ball, BALL_RADIUS, 0.22)
+
+func _attach_blob_shadow(target: Node3D, ground_offset: float, radius: float) -> void:
+	var shadow := MeshInstance3D.new()
+	shadow.set_script(BlobShadow)
+	shadow.name = target.name + "BlobShadow"
+	shadow.set("target", target)
+	shadow.set("target_ground_offset", ground_offset)
+	shadow.set("base_radius", radius)
+	add_child(shadow)
 
 func _create_cameras() -> void:
 	broadcast_camera = Camera3D.new()
@@ -436,6 +453,7 @@ func _update_human(delta: float) -> void:
 			human_player.rotation.y = rotate_toward(human_player.rotation.y, desired_yaw, attributes.turn_rate() * delta * 1.25)
 
 func _update_ai(delta: float) -> void:
+	ai_physics_frame += 1
 	var presser_by_team: Array[CharacterBody3D] = [null, null]
 	if holder != null:
 		var defending_team := 1 - int(holder.get_meta("team"))
@@ -443,79 +461,83 @@ func _update_ai(delta: float) -> void:
 	for p in players:
 		if p == human_player:
 			continue
-		var team := int(p.get_meta("team"))
-		var dir_sign := _team_attack_sign(team)
-		var is_keeper := bool(p.get_meta("is_keeper", false))
-		var target := TeamTactics.anchor(team, int(p.get_meta("shirt_number")) - 1, attack_sign, ball.global_position)
-		var sprinting := false
-		var jockeying := false
-		var ai_state := "hold_shape"
-		if is_keeper:
-			target = GoalkeeperAI.get_target(p, ball.global_position, attack_sign)
-			var nearest_attacker := _nearest_opponent_to(ball.global_position, team)
-			if holder == null and GoalkeeperAI.should_rush(p, ball, nearest_attacker):
-				target = ball.global_position
-				sprinting = true
-			if holder == null and GoalkeeperAI.should_claim(p, ball):
-				_set_holder(p)
-				p.set_meta("distribution_timer", 0.72)
-				_set_message("Goalkeeper claims the ball")
-			if p == holder:
-				var distribution_timer := maxf(0.0, float(p.get_meta("distribution_timer", 0.0)) - delta)
-				p.set_meta("distribution_timer", distribution_timer)
-				if distribution_timer <= 0.0 and action_cooldown <= 0.0:
-					_ai_distribute_keeper(p)
-		elif penalty_live:
-			if p == holder and action_cooldown <= 0.0:
-				_shoot_from(p, _team_attack_sign(team), 0.74)
-			else:
-				target = p.global_position
-		elif p == holder:
-			ai_state = "carry_or_decide"
-			_ai_decide_with_ball(p, delta)
-			var toward_goal := Vector3(0.0, 0.92, float(dir_sign) * (FIELD_HALF_LENGTH - 2.0)) - p.global_position
-			toward_goal.y = 0.0
-			target = p.global_position + toward_goal.normalized() * 10.0
-			sprinting = toward_goal.length() > 16.0
-		elif holder != null and int(holder.get_meta("team")) != team:
-			if p == presser_by_team[team]:
-				ai_state = "primary_press"
-				var pressure_range: float = Tuning.DIFFICULTY_PRESSURE_RANGE[difficulty_level - 1]
-				var press_distance := p.global_position.distance_to(holder.global_position)
-				target = holder.global_position if press_distance < 8.0 * pressure_range else TeamTactics.anchor(team, int(p.get_meta("shirt_number")) - 1, attack_sign, ball.global_position).lerp(holder.global_position, 0.45)
-				sprinting = press_distance > 6.0 * pressure_range
-			else:
-				var cover_count: int = Tuning.DIFFICULTY_COVER_COUNT[difficulty_level - 1]
-				var coverers := _nearest_coverers(team, holder.global_position, cover_count, presser_by_team[team])
-				if p in coverers:
-					ai_state = "cover_lane"
-					target = TeamTactics.cover_target(p, holder, dir_sign)
-					target = _cover_shadow_target(p, holder, target, coverers)
-				else:
-					ai_state = "recover_shape"
-		else:
-			var holder_team := int(holder.get_meta("team")) if holder != null else -1
-			if holder_team == team:
-				ai_state = "support_run"
-				target = _support_target(p, holder, dir_sign)
-			else:
-				var closest := _closest_ai_player_to_ball(team)
-				if p == closest and ball.global_position.distance_to(p.global_position) < 22.0:
-					ai_state = "contest_ball"
-					target = ball.global_position
-					sprinting = true
-		p.set_meta("ai_state", ai_state)
-		var think_timer := float(p.get_meta("ai_reaction_timer", 0.0)) - delta
-		if think_timer <= 0.0:
-			p.set_meta("ai_target", target)
-			var base_delay: float = Tuning.DIFFICULTY_REACTION_SECONDS[difficulty_level - 1]
-			p.set_meta("ai_reaction_timer", base_delay * randf_range(0.75, 1.25))
-		else:
-			p.set_meta("ai_reaction_timer", think_timer)
-			target = p.get_meta("ai_target", target)
+		var think_slot := int(p.get_meta("ai_think_slot", 0))
+		if ai_physics_frame % AI_THINK_INTERVAL_TICKS == think_slot:
+			_think_ai_player(p, delta * float(AI_THINK_INTERVAL_TICKS), presser_by_team)
+		var target: Vector3 = p.get_meta("ai_target", p.global_position)
+		var sprinting := bool(p.get_meta("ai_sprinting", false))
 		var attributes: Resource = p.get_meta("attributes")
 		var stamina_ratio := PlayerMotor.update_stamina(p, sprinting, target.distance_to(p.global_position) > 0.5, attributes, delta)
-		PlayerMotor.move_player(p, target - p.global_position, attributes, stamina_ratio, sprinting and stamina_ratio > 0.03, jockeying, delta)
+		PlayerMotor.move_player(p, target - p.global_position, attributes, stamina_ratio, sprinting and stamina_ratio > 0.03, false, delta)
+
+func _think_ai_player(p: CharacterBody3D, delta: float, presser_by_team: Array[CharacterBody3D]) -> void:
+	var team := int(p.get_meta("team"))
+	var dir_sign := _team_attack_sign(team)
+	var is_keeper := bool(p.get_meta("is_keeper", false))
+	var target := TeamTactics.anchor(team, int(p.get_meta("shirt_number")) - 1, attack_sign, ball.global_position)
+	var sprinting := false
+	var jockeying := false
+	var ai_state := "hold_shape"
+	if is_keeper:
+		target = GoalkeeperAI.get_target(p, ball.global_position, attack_sign)
+		var nearest_attacker := _nearest_opponent_to(ball.global_position, team)
+		if holder == null and GoalkeeperAI.should_rush(p, ball, nearest_attacker):
+			target = ball.global_position
+			sprinting = true
+		if holder == null and GoalkeeperAI.should_claim(p, ball):
+			_set_holder(p)
+			p.set_meta("distribution_timer", 0.72)
+			_set_message("Goalkeeper claims the ball")
+		if p == holder:
+			var distribution_timer := maxf(0.0, float(p.get_meta("distribution_timer", 0.0)) - delta)
+			p.set_meta("distribution_timer", distribution_timer)
+			if distribution_timer <= 0.0 and action_cooldown <= 0.0:
+				_ai_distribute_keeper(p)
+	elif penalty_live:
+		if p == holder and action_cooldown <= 0.0:
+			_shoot_from(p, _team_attack_sign(team), 0.74)
+		else:
+			target = p.global_position
+	elif p == holder:
+		ai_state = "carry_or_decide"
+		_ai_decide_with_ball(p, delta)
+		var toward_goal := Vector3(0.0, 0.92, float(dir_sign) * (FIELD_HALF_LENGTH - 2.0)) - p.global_position
+		toward_goal.y = 0.0
+		target = p.global_position + toward_goal.normalized() * 10.0
+		sprinting = toward_goal.length() > 16.0
+	elif holder != null and int(holder.get_meta("team")) != team:
+		if p == presser_by_team[team]:
+			ai_state = "primary_press"
+			var pressure_range: float = Tuning.DIFFICULTY_PRESSURE_RANGE[difficulty_level - 1]
+			var press_distance := p.global_position.distance_to(holder.global_position)
+			target = holder.global_position if press_distance < 8.0 * pressure_range else TeamTactics.anchor(team, int(p.get_meta("shirt_number")) - 1, attack_sign, ball.global_position).lerp(holder.global_position, 0.45)
+			sprinting = press_distance > 6.0 * pressure_range
+		else:
+			var cover_count: int = Tuning.DIFFICULTY_COVER_COUNT[difficulty_level - 1]
+			var coverers := _nearest_coverers(team, holder.global_position, cover_count, presser_by_team[team])
+			if p in coverers:
+				ai_state = "cover_lane"
+				target = TeamTactics.cover_target(p, holder, dir_sign)
+				target = _cover_shadow_target(p, holder, target, coverers)
+			else:
+				ai_state = "recover_shape"
+	else:
+		var holder_team := int(holder.get_meta("team")) if holder != null else -1
+		if holder_team == team:
+			ai_state = "support_run"
+			target = _support_target(p, holder, dir_sign)
+		else:
+			var closest := _closest_ai_player_to_ball(team)
+			if p == closest and ball.global_position.distance_to(p.global_position) < 22.0:
+				ai_state = "contest_ball"
+				target = ball.global_position
+				sprinting = true
+	p.set_meta("ai_state", ai_state)
+	var previous_target: Vector3 = p.get_meta("ai_target", target)
+	var reaction_delay: float = Tuning.DIFFICULTY_REACTION_SECONDS[difficulty_level - 1]
+	var response := clampf(delta / maxf(reaction_delay, delta), 0.2, 1.0)
+	p.set_meta("ai_target", previous_target.lerp(target, response))
+	p.set_meta("ai_sprinting", sprinting)
 
 func _nearest_ai_presser(team: int) -> CharacterBody3D:
 	return TeamAI.primary_presser(team_players[team], human_player, ball.global_position)
