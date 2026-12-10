@@ -1,6 +1,8 @@
 extends RefCounted
 ## Engine-independent season, training, fatigue, and progression rules for the career layer.
 
+const CareerEvents = preload("res://scripts/career_events.gd")
+
 const CLUBS := [
 	{"id": "harbor", "name": "Harbor City", "league": 0, "attack": 64, "midfield": 62, "defense": 61},
 	{"id": "northbridge", "name": "Northbridge FC", "league": 0, "attack": 68, "midfield": 65, "defense": 66},
@@ -42,8 +44,9 @@ static func create_career(player_name: String) -> Dictionary:
 		league_teams[str(club.league)].append(club.id)
 		standings[club.id] = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "gf": 0, "ga": 0, "gd": 0, "points": 0}
 	var state := {
-		"schema_version": 2,
-		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
+		"schema_version": 3,
+		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "personality": {"professionalism": 50.0, "team_orientation": 50.0, "match_mentality": 50.0, "ambition": 50.0}, "relationships": {"leader": 50.0, "partner": 50.0, "rival": 50.0}, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
+		"coach_style": "strict",
 		"finances": _default_finances(),
 		"season": 2027,
 		"day": 0,
@@ -58,6 +61,7 @@ static func create_career(player_name: String) -> Dictionary:
 		"cup_fixtures": [],
 		"pending_fixture": {},
 		"pending_event": {},
+		"event_state": {"cooldown_until_day": {}, "season_counts": {}},
 		"career_stats": {"appearances": 0, "starts": 0, "minutes": 0, "goals": 0, "assists": 0, "successful_passes": 0, "interceptions": 0, "dribble_moves": 0, "rating_total": 0.0, "training_sessions": 0, "injuries": 0, "trophies": 0, "international_caps": 0},
 		"scorers": {},
 		"history": [],
@@ -81,7 +85,24 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 	for key in finance_defaults:
 		if not finances.has(key): finances[key] = finance_defaults[key]
 	state["finances"] = finances
-	state["schema_version"] = 2
+	var player: Dictionary = state.get("player", {})
+	var personality_defaults := {"professionalism": 50.0, "team_orientation": 50.0, "match_mentality": 50.0, "ambition": 50.0}
+	var personality: Dictionary = player.get("personality", {})
+	for key in personality_defaults:
+		if not personality.has(key): personality[key] = personality_defaults[key]
+	player["personality"] = personality
+	var relationship_defaults := {"leader": 50.0, "partner": 50.0, "rival": 50.0}
+	var relationships: Dictionary = player.get("relationships", {})
+	for key in relationship_defaults:
+		if not relationships.has(key): relationships[key] = relationship_defaults[key]
+	player["relationships"] = relationships
+	state["player"] = player
+	if not state.has("coach_style"): state["coach_style"] = "strict"
+	var event_state: Dictionary = state.get("event_state", {})
+	if not event_state.has("cooldown_until_day"): event_state["cooldown_until_day"] = {}
+	if not event_state.has("season_counts"): event_state["season_counts"] = {}
+	state["event_state"] = event_state
+	state["schema_version"] = 3
 	return state
 
 static func _default_finances() -> Dictionary:
@@ -340,6 +361,12 @@ static func _process_calendar_events(state: Dictionary) -> void:
 	if not state["pending_event"].is_empty():
 		return
 	var day := int(state["season_day"])
+	if int(state["day"]) % 7 == 0:
+		var career_event := CareerEvents.try_trigger(state, "weekly_training")
+		if not career_event.is_empty():
+			career_event["date"] = date_label(state)
+			state["pending_event"] = career_event
+			return
 	if day in [150, 180] and int(state["player"]["dynamic_potential"]) >= 78 and state["pending_fixture"].is_empty():
 		var rng := _rng(state)
 		if rng.randf() < 0.28:
@@ -356,6 +383,11 @@ static func _process_calendar_events(state: Dictionary) -> void:
 static func resolve_event(state: Dictionary, choice: String) -> void:
 	var event: Dictionary = state["pending_event"]
 	if event.is_empty():
+		return
+	if str(event.get("type", "")) == "career_choice":
+		if not CareerEvents.resolve(state, str(event.get("id", "")), choice):
+			return
+		state["pending_event"] = {}
 		return
 	var player: Dictionary = state["player"]
 	match str(event.type):
@@ -644,6 +676,7 @@ static func _finish_season(state: Dictionary) -> void:
 			_club_by_id(state, relegated).league = 1
 	state["season"] = int(state["season"]) + 1
 	state["season_day"] = 0
+	state["event_state"]["season_counts"] = {}
 	state["cup_round"] = 0
 	state["cup_teams"] = state["clubs"].map(func(c): return c.id)
 	state["fixtures"] = _create_league_fixtures(state["league_teams"])

@@ -64,6 +64,7 @@ func _build_dashboard() -> void:
 	_add_label("CAREER HUB  ·  %s" % CareerEngine.date_label(state), 26, Color("#f4f1de"))
 	_add_label("%s  ·  %d 歲  ·  %s  ·  OVR %d  ·  %s / %s" % [player.name, player.age, player.position, CareerEngine.player_overall(state), club, league], 18, Color("#d6e2d1"))
 	_add_label("體能 %.0f   狀態 %.0f   士氣 %.0f   教練信任 %.0f   傷停 %d 日" % [player.fitness, player.sharpness, player.morale, player.coach_trust, player.injury_days], 16, Color("#a8c7b5"))
+	_add_label("性格  職業素養 %.0f  團隊 %.0f  心態 %.0f  野心 %.0f  ·  教練：%s" % [player.personality.professionalism, player.personality.team_orientation, player.personality.match_mentality, player.personality.ambition, {"strict": "鐵血紀律型", "attacking": "鼓勵進攻型", "youth": "重用青訓型"}.get(str(state.coach_style), str(state.coach_style))], 14, Color("#b7c9c8"))
 	_add_label("生涯等級 %d  ·  XP %d  ·  可用能力點 %d  ·  動態潛力 %d" % [player.level, player.xp, player.skill_points, player.dynamic_potential], 15, Color("#e5c77b"))
 	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  獎盃 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies], 15, Color("#d6e2d1"))
 	var finances: Dictionary = state.finances
@@ -141,6 +142,14 @@ func _build_pending_event(state: Dictionary) -> void:
 	var event: Dictionary = state.pending_event
 	if event.is_empty(): return
 	_add_separator()
+	if str(event.get("type", "")) == "career_choice":
+		_add_label(str(event.headline), 19, Color("#e5c77b"))
+		_add_label(str(event.body), 15, Color("#d6e2d1"))
+		var choices_row := HBoxContainer.new()
+		page.add_child(choices_row)
+		for choice in event.choices:
+			_add_button_to(choices_row, str(choice.label), Callable(self, "_resolve_career_choice").bind(str(choice.id)))
+		return
 	var row := HBoxContainer.new()
 	page.add_child(row)
 	match str(event.type):
@@ -204,6 +213,10 @@ func _next_fixture(state: Dictionary) -> Dictionary:
 
 func _set_training(focus: String) -> void:
 	CareerBridge.set_training_focus(focus)
+	_refresh()
+
+func _resolve_career_choice(choice_id: String) -> void:
+	CareerBridge.resolve_event(choice_id)
 	_refresh()
 
 func _spend_point(attribute: String) -> void:

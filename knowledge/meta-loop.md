@@ -14,6 +14,7 @@
 - The player may play the scheduled match or simulate it as an unused substitute. Match fitness, sprint load, rest, training, and random injury recovery feed into later fixtures.
 - Weekly training raises a focused attribute. Match XP and performance create levels and spendable skill points. Dynamic potential reacts to performance; annual growth emphasizes physical/technical development through age 23, technical/mental development through 30, and age-scaled decline after 30.
 - The calendar can advance one day or stop at the next fixture/event. Event prototypes include media responses, youth call-ups, and transfer offers with a wage negotiation choice.
+- Career-choice events now have a data-driven condition/phase/priority/cooldown/season-limit pipeline. Event 1 is integrated with personality, teammate relationships, coach style, fitness, cash, and v3 save migration; the other 19 designed events remain pending.
 
 ## Current boundaries
 
