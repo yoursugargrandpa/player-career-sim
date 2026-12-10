@@ -30,6 +30,11 @@ const PHYSIO_SETUP_COSTS := [0, 0, 0, 0, 250000]
 const PHYSIO_RECOVERY_BONUS := [0.0, 0.10, 0.20, 0.32, 0.45]
 const PHYSIO_INJURY_REDUCTION := [0.0, 0.06, 0.14, 0.22, 0.32]
 const PHYSIO_REHAB_REDUCTION := [0.0, 0.0, 0.10, 0.20, 0.30]
+const COACH_WEEKLY_COSTS := [0, 1500, 5500, 18000, 45000]
+const COACH_GROWTH_BONUS := [0.0, 0.15, 0.28, 0.20, 0.55]
+const COACH_TRAINING_FITNESS_COST := [0.0, 0.03, 0.05, 0.06, 0.05]
+const COACH_DECLINE_REDUCTION := [0.0, 0.0, 0.0, 0.25, 0.45]
+const COACH_SHARPNESS_FLOOR := [0.0, 0.0, 65.0, 65.0, 75.0]
 
 static func create_career(player_name: String) -> Dictionary:
 	var attributes: Dictionary = {}
@@ -50,7 +55,7 @@ static func create_career(player_name: String) -> Dictionary:
 		standings[club.id] = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "gf": 0, "ga": 0, "gd": 0, "points": 0}
 	var state := {
 		"schema_version": 4,
-		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "poor_form_streak": 0, "long_term_load": 25.0, "next_match_injury_risk_multiplier": 1.0, "personality": {"professionalism": 50.0, "team_orientation": 50.0, "match_mentality": 50.0, "ambition": 50.0}, "relationships": {"leader": 50.0, "partner": 50.0, "rival": 50.0}, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
+		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "reputation": 10.0, "poor_form_streak": 0, "long_term_load": 25.0, "next_match_injury_risk_multiplier": 1.0, "personality": {"professionalism": 50.0, "team_orientation": 50.0, "match_mentality": 50.0, "ambition": 50.0}, "relationships": {"leader": 50.0, "partner": 50.0, "rival": 50.0}, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
 		"coach_style": "strict",
 		"finances": _default_finances(),
 		"season": 2027,
@@ -104,6 +109,9 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 	if not player.has("poor_form_streak"): player["poor_form_streak"] = 0
 	if not player.has("long_term_load"): player["long_term_load"] = 25.0
 	if not player.has("next_match_injury_risk_multiplier"): player["next_match_injury_risk_multiplier"] = 1.0
+	if not player.has("reputation"): player["reputation"] = 10.0
+	if not finances.has("personal_coach_level"): finances["personal_coach_level"] = 0
+	if not finances.has("personal_coach_weekly_eur"): finances["personal_coach_weekly_eur"] = 0
 	state["player"] = player
 	if not state.has("coach_style"): state["coach_style"] = "strict"
 	var event_state: Dictionary = state.get("event_state", {})
@@ -124,6 +132,8 @@ static func _default_finances() -> Dictionary:
 		"conservative_principal_eur": 0,
 		"aggressive_principal_eur": 0,
 		"physio_level": 0,
+		"personal_coach_level": 0,
+		"personal_coach_weekly_eur": 0,
 		"professional_team_weekly_eur": 0,
 		"living_cost_weekly_eur": 300,
 		"agent_level": 1,
@@ -164,6 +174,7 @@ static func advance_one_day(state: Dictionary) -> void:
 	var focus: String = player["training_focus"]
 	var training_day := int(state["day"]) % 7 == 0
 	var physio_level := clampi(int(state["finances"]["physio_level"]), 0, PHYSIO_RECOVERY_BONUS.size() - 1)
+	var coach_level := clampi(int(state["finances"]["personal_coach_level"]), 0, COACH_WEEKLY_COSTS.size() - 1)
 	var recovery_multiplier := 1.0 + PHYSIO_RECOVERY_BONUS[physio_level]
 	if focus == "rest":
 		player["fitness"] = minf(100.0, float(player["fitness"]) + 3.8 * recovery_multiplier)
@@ -179,6 +190,9 @@ static func advance_one_day(state: Dictionary) -> void:
 	if training_day:
 		_apply_training(state, focus)
 		_settle_weekly_finances(state)
+		if focus != "rest":
+			player["fitness"] = maxf(0.0, float(player["fitness"]) * (1.0 - COACH_TRAINING_FITNESS_COST[coach_level]))
+	player["sharpness"] = maxf(float(player["sharpness"]), COACH_SHARPNESS_FLOOR[coach_level])
 	if int(state["season_day"]) in [90, 180, 270, 360]:
 		_settle_quarterly_investments(state)
 	_process_birthdays(state)
@@ -195,7 +209,7 @@ static func _settle_weekly_finances(state: Dictionary) -> void:
 	var net_wage := gross_wage - tax
 	var sponsor := maxi(0, int(finances["sponsor_weekly_eur"]))
 	var bonus := maxi(0, int(finances["pending_performance_bonus_eur"]))
-	var expenses := maxi(0, int(finances["living_cost_weekly_eur"])) + maxi(0, int(finances["professional_team_weekly_eur"]))
+	var expenses := maxi(0, int(finances["living_cost_weekly_eur"])) + maxi(0, int(finances["professional_team_weekly_eur"])) + maxi(0, int(finances["personal_coach_weekly_eur"]))
 	var total_income := net_wage + sponsor + bonus
 	var net_change := total_income - expenses
 	finances["balance_eur"] = int(finances["balance_eur"]) + net_change
@@ -276,6 +290,37 @@ static func physio_info(finances: Dictionary) -> Dictionary:
 		"is_max_level": level >= PHYSIO_WEEKLY_COSTS.size() - 1
 	}
 
+static func upgrade_personal_coach(state: Dictionary) -> bool:
+	var finances: Dictionary = state["finances"]
+	var current_level := clampi(int(finances["personal_coach_level"]), 0, COACH_WEEKLY_COSTS.size() - 1)
+	if current_level >= COACH_WEEKLY_COSTS.size() - 1:
+		return false
+	var next_level := current_level + 1
+	var required_reputation := 50.0 if next_level == 3 else (80.0 if next_level == 4 else 0.0)
+	if float(state["player"].get("reputation", 0.0)) < required_reputation:
+		return false
+	finances["personal_coach_level"] = next_level
+	finances["personal_coach_weekly_eur"] = COACH_WEEKLY_COSTS[next_level]
+	state["finances"] = finances
+	return true
+
+static func personal_coach_info(finances: Dictionary, player: Dictionary) -> Dictionary:
+	var level := clampi(int(finances.get("personal_coach_level", 0)), 0, COACH_WEEKLY_COSTS.size() - 1)
+	var next_level := mini(level + 1, COACH_WEEKLY_COSTS.size() - 1)
+	var required_reputation := 50 if next_level == 3 else (80 if next_level == 4 else 0)
+	var bonus := COACH_GROWTH_BONUS[level]
+	return {
+		"level": level,
+		"weekly_cost": COACH_WEEKLY_COSTS[level],
+		"growth_bonus_percent": roundi(bonus * 100.0),
+		"fitness_cost_percent": roundi(COACH_TRAINING_FITNESS_COST[level] * 100.0),
+		"sharpness_floor": int(COACH_SHARPNESS_FLOOR[level]),
+		"next_weekly_cost": COACH_WEEKLY_COSTS[next_level],
+		"required_reputation": required_reputation,
+		"has_reputation": float(player.get("reputation", 0.0)) >= float(required_reputation),
+		"is_max_level": level >= COACH_WEEKLY_COSTS.size() - 1
+	}
+
 static func _settle_quarterly_investments(state: Dictionary) -> void:
 	var finances: Dictionary = state["finances"]
 	if int(finances["conservative_principal_eur"]) <= 0 and int(finances["aggressive_principal_eur"]) <= 0:
@@ -319,7 +364,9 @@ static func _apply_training(state: Dictionary, focus: String) -> void:
 	var age := int(player["age"])
 	var age_factor := 1.35 if age <= 20 else (1.0 if age <= 27 else 0.65)
 	var fitness_factor := lerpf(0.45, 1.0, float(player["fitness"]) / 100.0)
-	var delta := 0.12 * age_factor * fitness_factor
+	var coach_level := clampi(int(state["finances"]["personal_coach_level"]), 0, COACH_GROWTH_BONUS.size() - 1)
+	var growth_bonus := COACH_GROWTH_BONUS[coach_level]
+	var delta := 0.12 * age_factor * fitness_factor * (1.0 + growth_bonus)
 	var attributes: Dictionary = player["attributes"]
 	attributes[key] = minf(99.0, float(attributes[key]) + delta)
 	state["career_stats"]["training_sessions"] = int(state["career_stats"]["training_sessions"]) + 1
@@ -340,7 +387,8 @@ static func _process_birthdays(state: Dictionary) -> void:
 		for key in ["vision", "decisions", "composure", "short_pass"]:
 			attrs[key] = minf(99.0, float(attrs[key]) + 0.25)
 	else:
-		var decline := 0.2 + float(int(player["age"]) - 30) * 0.045
+		var coach_level := clampi(int(state["finances"].get("personal_coach_level", 0)), 0, COACH_DECLINE_REDUCTION.size() - 1)
+		var decline := (0.2 + float(int(player["age"]) - 30) * 0.045) * (1.0 - COACH_DECLINE_REDUCTION[coach_level])
 		for key in PHYSICAL_KEYS:
 			attrs[key] = maxf(25.0, float(attrs[key]) - decline)
 		for key in TECHNICAL_KEYS:
@@ -554,6 +602,9 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 		player["skill_points"] = int(player.skill_points) + 1
 	var potential_change := 1 if rating >= 7.4 and minutes >= 45 else (-1 if rating < 5.0 else 0)
 	player["dynamic_potential"] = clampi(int(player.dynamic_potential) + potential_change, 65, 95)
+	var reputation_change := (0.5 if rating >= 7.4 and minutes >= 45 else (-0.5 if rating < 5.0 and minutes >= 45 else 0.0))
+	reputation_change += float(player_goals) * 0.5 + float(events.get("assists", 0)) * 0.35
+	player["reputation"] = clampf(float(player.get("reputation", 10.0)) + reputation_change, 0.0, 100.0)
 	state["player"] = player
 	state["career_stats"] = stats
 	state["seed"] = rng.state

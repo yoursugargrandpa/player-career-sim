@@ -101,6 +101,14 @@ func _build_dashboard() -> void:
 			_add_button("升級私人理療團隊", func(): CareerBridge.upgrade_physio(); _refresh())
 		else:
 			_add_label("目前現金不足以支付此級別建置費。", 13, Color("#e6a69e"))
+	var personal_coach := CareerEngine.personal_coach_info(finances, player)
+	_add_label("私人教練 Lv.%d  ·  週費 €%d  ·  訓練成長 +%d%%  ·  訓練體能成本 +%d%%  ·  專注度下限 %d" % [personal_coach.level, personal_coach.weekly_cost, personal_coach.growth_bonus_percent, personal_coach.fitness_cost_percent, personal_coach.sharpness_floor], 14, Color("#c4d0cc"))
+	if not personal_coach.is_max_level:
+		_add_label("升至 Lv.%d：之後每週 €%d%s" % [personal_coach.level + 1, personal_coach.next_weekly_cost, " · 需要聲望 %d" % personal_coach.required_reputation if personal_coach.required_reputation > 0 else ""], 13, Color("#92a6a8"))
+		if personal_coach.has_reputation:
+			_add_button("聘請／升級私人教練", func(): CareerBridge.upgrade_personal_coach(); _refresh())
+		else:
+			_add_label("目前聲望 %.1f，尚未達到升級門檻。" % float(player.get("reputation", 0.0)), 13, Color("#e6a69e"))
 	_add_separator()
 	_add_label("本週安排：%s" % _training_name(str(player.training_focus)), 18, Color("#f4f1de"))
 	var training_row := HBoxContainer.new()

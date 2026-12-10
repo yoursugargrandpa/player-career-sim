@@ -88,6 +88,12 @@ func upgrade_physio() -> bool:
 	save_career()
 	return true
 
+func upgrade_personal_coach() -> bool:
+	if state.is_empty() or not CareerEngine.upgrade_personal_coach(state):
+		return false
+	save_career()
+	return true
+
 func spend_skill_point(attribute: String) -> bool:
 	if state.is_empty() or attribute not in CareerEngine.ATTRIBUTE_KEYS:
 		return false
