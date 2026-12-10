@@ -66,6 +66,12 @@ func _build_dashboard() -> void:
 	_add_label("體能 %.0f   狀態 %.0f   士氣 %.0f   教練信任 %.0f   傷停 %d 日" % [player.fitness, player.sharpness, player.morale, player.coach_trust, player.injury_days], 16, Color("#a8c7b5"))
 	_add_label("生涯等級 %d  ·  XP %d  ·  可用能力點 %d  ·  動態潛力 %d" % [player.level, player.xp, player.skill_points, player.dynamic_potential], 15, Color("#e5c77b"))
 	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  獎盃 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies], 15, Color("#d6e2d1"))
+	var finances: Dictionary = state.finances
+	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, finances.last_net_wage_eur, finances.sponsor_weekly_eur, finances.last_weekly_expenses_eur, finances.pending_performance_bonus_eur], 15, Color("#9fd6ad"))
+	if not finances.ledger.is_empty():
+		var latest_finance_entry: Dictionary = finances.ledger.back()
+		var paid_net_wage: int = int(latest_finance_entry.gross_wage_eur) - int(latest_finance_entry.tax_eur)
+		_add_label("最近週結算：%s  ·  現金流 %+d EUR（稅後薪資 %d、獎金 %d、支出 %d）" % [latest_finance_entry.date, latest_finance_entry.amount_eur, paid_net_wage, latest_finance_entry.performance_bonus_eur, latest_finance_entry.expenses_eur], 13, Color("#92a6a8"))
 	_add_separator()
 	_add_label("本週安排：%s" % _training_name(str(player.training_focus)), 18, Color("#f4f1de"))
 	var training_row := HBoxContainer.new()
@@ -120,7 +126,7 @@ func _build_pending_event(state: Dictionary) -> void:
 	match str(event.type):
 		"transfer_offer":
 			var offer_label := "轉會邀請" if not bool(event.get("negotiated", false)) else "談判後條件"
-			_add_label_to(row, "%s：%s  ·  週薪 £%d" % [offer_label, event.club_name, event.wage], 17, Color("#e5c77b"))
+			_add_label_to(row, "%s：%s  ·  週薪 €%d" % [offer_label, event.club_name, event.wage], 17, Color("#e5c77b"))
 			if not bool(event.get("negotiated", false)):
 				_add_button_to(row, "談判薪資", func(): CareerBridge.resolve_event("negotiate"); _refresh())
 			_add_button_to(row, "接受轉會", func(): CareerBridge.resolve_event("accept"); _refresh())

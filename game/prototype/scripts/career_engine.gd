@@ -42,8 +42,9 @@ static func create_career(player_name: String) -> Dictionary:
 		league_teams[str(club.league)].append(club.id)
 		standings[club.id] = {"played": 0, "won": 0, "drawn": 0, "lost": 0, "gf": 0, "ga": 0, "gd": 0, "points": 0}
 	var state := {
-		"schema_version": 1,
+		"schema_version": 2,
 		"player": {"name": player_name.strip_edges() if not player_name.strip_edges().is_empty() else "Alex Taylor", "age": 17, "position": "Forward", "nationality": "ENG", "club_id": "harbor", "attributes": attributes, "potential": 82, "dynamic_potential": 82, "xp": 0, "level": 1, "skill_points": 0, "fitness": 100.0, "sharpness": 60.0, "morale": 65.0, "coach_trust": 35.0, "injury_days": 0, "training_focus": "technical", "contract_years": 3},
+		"finances": _default_finances(),
 		"season": 2027,
 		"day": 0,
 		"season_day": 0,
@@ -75,7 +76,29 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 		state["league_teams"] = leagues
 	for key in ["head_to_head", "pending_fixture", "pending_event", "standings", "career_stats"]:
 		if not state.has(key): state[key] = {}
+	var finances: Dictionary = state.get("finances", {})
+	var finance_defaults := _default_finances()
+	for key in finance_defaults:
+		if not finances.has(key): finances[key] = finance_defaults[key]
+	state["finances"] = finances
+	state["schema_version"] = 2
 	return state
+
+static func _default_finances() -> Dictionary:
+	return {
+		"currency": "EUR",
+		"balance_eur": 2500,
+		"weekly_gross_wage_eur": 1600,
+		"tax_rate": 0.35,
+		"sponsor_weekly_eur": 0,
+		"pending_performance_bonus_eur": 0,
+		"professional_team_weekly_eur": 0,
+		"living_cost_weekly_eur": 300,
+		"agent_level": 1,
+		"last_net_wage_eur": 1040,
+		"last_weekly_expenses_eur": 300,
+		"ledger": []
+	}
 
 static func _create_league_fixtures(league_teams: Dictionary) -> Array:
 	var fixtures: Array = []
@@ -119,12 +142,42 @@ static func advance_one_day(state: Dictionary) -> void:
 		player["sharpness"] = minf(100.0, float(player["sharpness"]) + 0.22)
 	if training_day:
 		_apply_training(state, focus)
+		_settle_weekly_finances(state)
 	_process_birthdays(state)
 	_process_league_fixtures(state)
 	_process_cup_day(state)
 	_process_calendar_events(state)
 	if int(state["season_day"]) >= 365 and state["pending_fixture"].is_empty() and state["pending_event"].is_empty():
 		_finish_season(state)
+
+static func _settle_weekly_finances(state: Dictionary) -> void:
+	var finances: Dictionary = state["finances"]
+	var gross_wage := maxi(0, int(finances["weekly_gross_wage_eur"]))
+	var tax := roundi(float(gross_wage) * clampf(float(finances["tax_rate"]), 0.0, 0.7))
+	var net_wage := gross_wage - tax
+	var sponsor := maxi(0, int(finances["sponsor_weekly_eur"]))
+	var bonus := maxi(0, int(finances["pending_performance_bonus_eur"]))
+	var expenses := maxi(0, int(finances["living_cost_weekly_eur"])) + maxi(0, int(finances["professional_team_weekly_eur"]))
+	var total_income := net_wage + sponsor + bonus
+	var net_change := total_income - expenses
+	finances["balance_eur"] = int(finances["balance_eur"]) + net_change
+	finances["last_net_wage_eur"] = net_wage
+	finances["last_weekly_expenses_eur"] = expenses
+	finances["pending_performance_bonus_eur"] = 0
+	var entry := {
+		"date": date_label(state),
+		"type": "weekly_settlement",
+		"amount_eur": net_change,
+		"gross_wage_eur": gross_wage,
+		"tax_eur": tax,
+		"sponsor_eur": sponsor,
+		"performance_bonus_eur": bonus,
+		"expenses_eur": expenses
+	}
+	finances["ledger"].append(entry)
+	while finances["ledger"].size() > 16:
+		finances["ledger"].pop_front()
+	state["finances"] = finances
 
 static func advance_to_next_event(state: Dictionary, max_days: int = 14) -> int:
 	var elapsed := 0
@@ -252,6 +305,7 @@ static func resolve_event(state: Dictionary, choice: String) -> void:
 				var old_club := str(player.club_id)
 				player.club_id = str(event.club_id)
 				player.coach_trust = 40.0
+				state["finances"]["weekly_gross_wage_eur"] = maxi(0, int(event.wage))
 				state["transfer_log"].append({"date": date_label(state), "from": old_club, "to": str(event.club_id), "fee": 250000, "wage": int(event.wage)})
 				state["history"].append({"date": date_label(state), "event": "transfer", "club": str(event.club_name)})
 			elif choice == "negotiate":
@@ -318,6 +372,9 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 	stats["successful_passes"] = int(stats.successful_passes) + int(events.get("successful_passes", 0))
 	stats["interceptions"] = int(stats.interceptions) + int(events.get("interceptions", 0))
 	stats["dribble_moves"] = int(stats.dribble_moves) + int(events.get("dribble_moves", 0))
+	if minutes > 0:
+		var performance_bonus := 200 + player_goals * 250 + int(events.get("assists", 0)) * 125
+		state["finances"]["pending_performance_bonus_eur"] = int(state["finances"]["pending_performance_bonus_eur"]) + performance_bonus
 	_add_scorers(state, events.get("background_scorers", {}))
 	stats["rating_total"] = float(stats.rating_total) + rating * (1.0 if minutes > 0 else 0.0)
 	if player_goals > 0:

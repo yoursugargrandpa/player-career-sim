@@ -32,7 +32,7 @@ func load_career() -> bool:
 		state = {}
 		return false
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if not parsed is Dictionary or int(parsed.get("schema_version", 0)) != 1:
+	if not parsed is Dictionary or int(parsed.get("schema_version", 0)) not in [1, 2]:
 		state = {}
 		return false
 	state = CareerEngine._normalise_loaded_state(parsed)
