@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://player-career-sim.local/schemas/world-db-v1.json",
+  "title": "Player Career Sim World Database",
+  "type": "object",
+  "required": ["schema_version", "source", "players", "clubs", "leagues", "youth_teams", "coefficient_table", "league_rule_config", "uefa_competitions", "assets"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "source": {"type":"object","required":["dataset","imported_at"],"properties":{"dataset":{"type":"string"},"imported_at":{"type":"string"},"seed": {"type":"integer"}}},
+    "players": {"type":"array","items":{"$ref":"#/$defs/player"}},
+    "clubs": {"type":"array","items":{"$ref":"#/$defs/club"}},
+    "leagues": {"type":"array","items":{"$ref":"#/$defs/league"}},
+    "youth_teams": {"type":"array","items":{"$ref":"#/$defs/youthTeam"}},
+    "coefficient_table": {"type":"array","items":{"type":"object","required":["association","season_points","rolling_five_year_points"],"properties":{"association":{"type":"string"},"season_points":{"type":"object","additionalProperties":{"type":"number"}},"rolling_five_year_points":{"type":"number"},"european_performance_spot": {"type":"boolean"}}}},
+    "league_rule_config": {"type":"object","description":"Season-versioned country league and youth rules loaded from league_rules.json"},
+    "uefa_competitions": {"type":"object","description":"UCL/UEL/UECL formats, access-list inputs and Youth League settings"},
+    "assets": {"type":"object","required":["crest_root","face_root","fallback"],"properties":{"crest_root":{"type":"string"},"face_root":{"type":"string"},"fallback":{"type":"string"}}}
+  },
+  "$defs": {
+    "player": {"type":"object","required":["player_id","name","nationality","age","club_id","league_id","position","ratings","career_traits","assets"],"properties":{"player_id":{"type":"string"},"name":{"type":"string"},"nationality":{"type":["string","null"]},"age":{"type":["integer","null"]},"birthdate":{"type":["string","null"]},"club_id":{"type":["string","null"]},"league_id":{"type":["string","null"]},"position":{"type":["string","null"]},"height_cm":{"type":["integer","null"]},"weight_kg":{"type":["integer","null"]},"preferred_foot":{"type":["string","null"]},"overall":{"type":["integer","null"]},"potential":{"type":["integer","null"]},"weekly_wage_eur":{"type":["number","null"]},"market_value_eur":{"type":["number","null"]},"ratings":{"type":"object","additionalProperties":{"type":["integer","number","null"]}},"career_traits":{"type":"object","properties":{"natural_fitness":{"type":"integer"},"injury_resistance":{"type":"integer"},"professionalism":{"type":"integer"},"team_orientation":{"type":"integer"},"match_mentality":{"type":"integer"},"ambition":{"type":"integer"}}},"raw_source":{"type":"object"},"assets":{"type":"object","required":["crest","face"],"properties":{"crest":{"type":["string","null"]},"face":{"type":"string"}}}}},
+    "club": {"type":"object","required":["club_id","name","country","league_id","primary_color","secondary_color","tactics"],"properties":{"club_id":{"type":"string"},"name":{"type":"string"},"country":{"type":"string"},"league_id":{"type":"string"},"tier":{"type":["integer","null"]},"parent_club_id":{"type":["string","null"]},"is_reserve_team":{"type":"boolean"},"academy_rating":{"type":"integer"},"primary_color":{"type":"string"},"secondary_color":{"type":"string"},"tactics":{"type":"object","properties":{"formation":{"type":"string"},"coach_preference":{"enum":["iron_discipline","attacking_encouragement","youth_trust"]}}}}},
+    "league": {"type":"object","required":["league_id","name","country","tier","club_ids","rule_config"],"properties":{"league_id":{"type":"string"},"name":{"type":"string"},"country":{"type":"string"},"tier":{"type":"integer"},"club_ids":{"type":"array","items":{"type":"string"}},"rule_config":{"type":"object"}}},
+    "youthTeam": {"type":"object","required":["team_id","parent_club_id","model","player_ids","competition_ids"],"properties":{"team_id":{"type":"string"},"parent_club_id":{"type":"string"},"model":{"type":"string"},"player_ids":{"type":"array","items":{"type":"string"}},"competition_ids":{"type":"array","items":{"type":"string"}}}}
+  }
+}

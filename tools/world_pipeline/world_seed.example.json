@@ -1,0 +1,29 @@
+{
+  "youth_roster_target": 22,
+  "clubs": [
+    {
+      "name": "Example FC",
+      "country": "England",
+      "league_id": "eng-premier-league",
+      "academy_rating": 72,
+      "primary_color": "#123456",
+      "secondary_color": "#ffffff"
+    },
+    {
+      "name": "Example FC U21",
+      "country": "England",
+      "league_id": "eng-championship",
+      "parent_club_id": "example-fc",
+      "is_reserve_team": true,
+      "max_tier": 3
+    }
+  ],
+  "national_name_pools": {
+    "England": {"first_names": ["Sample"], "surnames": ["Surname"]}
+  },
+  "coefficient_table": [],
+  "uefa_access_map": [
+    {"min_rank": 1, "max_rank": 4, "UCL": [1, 2, 3, 4], "UEL": [{"source": "cup", "cup_id": "eng-fa-cup"}, 5], "UECL": [6]},
+    {"min_rank": 5, "max_rank": 10, "UCL": [1, 2, 3], "UEL": [{"source": "cup", "cup_id": "eng-fa-cup"}, 4], "UECL": [5]}
+  ]
+}

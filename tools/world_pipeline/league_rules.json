@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "ruleset_season": "2025-26-configurable-baseline",
+  "countries": {
+    "England": {
+      "leagues": [
+        {"id":"eng-premier-league","name":"Premier League","tier":1,"teams":20,"relegation_positions":[18,19,20],"tie_breakers":["points","gd","gf"]},
+        {"id":"eng-championship","name":"Championship","tier":2,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5,6],"relegation_positions":[22,23,24],"relegated_to":"eng-league-one","tie_breakers":["points","gd","gf"]},
+        {"id":"eng-league-one","name":"League One","tier":3,"teams":24,"virtual_clubs":true,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5,6],"tie_breakers":["points","gd","gf"]}
+      ],
+      "youth": {"model":"independent_youth_league","competitions":[{"id":"eng-u18-premier-league","age_max":18,"format":"north_south_groups_then_national_final"},{"id":"eng-pl2","age_max":21,"format":"20_matchweeks_seeded_single_table_top_16_playoffs","season_2025_26_team_count":29,"season_2025_26_positions_17_24":"cross_category_playoff_against_top_8_category_2"}]}
+    },
+    "Spain": {
+      "leagues": [
+        {"id":"esp-laliga","name":"LaLiga","tier":1,"teams":20,"relegation_positions":[18,19,20],"tie_breakers":["points","h2h_points","h2h_gd","gd","gf"]},
+        {"id":"esp-segunda","name":"Segunda División","tier":2,"teams":22,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5,6],"relegation_positions":[19,20,21,22],"relegated_to":"esp-primera-federacion","tie_breakers":["points","h2h_points","h2h_gd","gd","gf"]},
+        {"id":"esp-primera-federacion","name":"Primera Federación","tier":3,"teams":40,"virtual_clubs":true,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5,6],"tie_breakers":["points","gd","gf"],"notes":"Virtual clubs; pooled-table promotion is a temporary career-sim abstraction."}
+      ],
+      "youth": {"model":"b_team_adult_pyramid","competitions":[{"id":"esp-u19-honor","age_max":19,"format":"regional_u19_league"}],"b_team_max_tier":2,"b_team_must_be_below_parent":true}
+    },
+    "Germany": {
+      "leagues": [
+        {"id":"deu-bundesliga","name":"Bundesliga","tier":1,"teams":18,"relegation_positions":[17,18],"relegation_playoff_position":16,"tie_breakers":["points","gd","gf"]},
+        {"id":"deu-2-bundesliga","name":"2. Bundesliga","tier":2,"teams":18,"promotion_direct_positions":[1,2],"promotion_playoff_position":3,"relegation_positions":[17,18],"relegation_playoff_position":16,"relegated_to":"deu-3-liga","tie_breakers":["points","gd","gf"]},
+        {"id":"deu-3-liga","name":"3. Liga","tier":3,"teams":20,"virtual_clubs":true,"promotion_direct_positions":[1,2],"promotion_playoff_position":3,"relegation_positions":[17,18,19,20],"relegated_to":"deu-regionalliga","tie_breakers":["points","gd","gf"]}
+      ],
+      "youth": {"model":"b_team_adult_pyramid","competitions":[{"id":"deu-u19","age_max":19,"format":"dfb_u19_youth_league"}],"b_team_max_tier":3,"b_team_must_be_below_parent":true}
+    },
+    "Italy": {
+      "leagues": [
+        {"id":"ita-serie-a","name":"Serie A","tier":1,"teams":20,"relegation_positions":[18,19,20],"tie_breakers":["points","h2h_points","h2h_gd","gd","gf"],"spareggio_tie_positions":[[1,2],[17,18]]},
+        {"id":"ita-serie-b","name":"Serie B","tier":2,"teams":20,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5,6,7,8],"promotion_playoff_gap_limit":15,"relegation_positions":[18,19,20],"relegated_to":"ita-serie-c","tie_breakers":["points","h2h_points","h2h_gd","gd","gf"]},
+        {"id":"ita-serie-c","name":"Serie C","tier":3,"teams":60,"virtual_clubs":true,"promotion_direct_positions":[1,2,3],"promotion_playoff_positions":[4,5,6,7,8],"tie_breakers":["points","gd","gf"],"notes":"Virtual clubs; grouped real-world format is deferred."}
+      ],
+      "youth": {"model":"mixed_youth_and_b_team","competitions":[{"id":"ita-primavera-1","age_max":20,"format":"double_round_robin_top_6_playoff"},{"id":"ita-primavera-2","age_max":20,"format":"double_round_robin_promotion_relegation"}],"optional_u23_tier":3}
+    },
+    "France": {
+      "leagues": [
+        {"id":"fra-ligue-1","name":"Ligue 1","tier":1,"teams":18,"relegation_positions":[17,18],"relegation_playoff_position":16,"tie_breakers":["points","gd","h2h_points","gf"]},
+        {"id":"fra-ligue-2","name":"Ligue 2","tier":2,"teams":18,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5],"promotion_playoff_source":"standings_playoff_winner","relegation_positions":[17,18],"relegated_to":"fra-ligue-3","tie_breakers":["points","gd","h2h_points","gf"]},
+        {"id":"fra-ligue-3","name":"National","tier":3,"teams":18,"virtual_clubs":true,"promotion_direct_positions":[1,2],"promotion_playoff_positions":[3,4,5],"tie_breakers":["points","gd","gf"]}
+      ],
+      "youth": {"model":"independent_youth_and_reserve_pyramid","competitions":[{"id":"fra-u19-national","age_max":19,"format":"four_groups_then_knockout"}],"reserve_max_tier":4}
+    }
+  },
+  "domestic_cups": [
+    {"id":"eng-fa-cup","country":"England","europe_slot":"configurable"},
+    {"id":"esp-copa-del-rey","country":"Spain","europe_slot":"configurable"},
+    {"id":"deu-dfb-pokal","country":"Germany","europe_slot":"configurable"},
+    {"id":"ita-coppa-italia","country":"Italy","europe_slot":"configurable"},
+    {"id":"fra-coupe-de-france","country":"France","europe_slot":"configurable"}
+  ],
+  "uefa": {
+    "competitions": {
+      "UCL":{"league_phase_teams":36,"matches_per_club":8,"direct_round_of_16":[1,8],"playoff_positions":[9,24],"eliminated_positions":[25,36]},
+      "UEL":{"league_phase_teams":36,"matches_per_club":8,"direct_round_of_16":[1,8],"playoff_positions":[9,24],"eliminated_positions":[25,36]},
+      "UECL":{"league_phase_teams":36,"matches_per_club":6,"direct_round_of_16":[1,8],"playoff_positions":[9,24],"eliminated_positions":[25,36]}
+    },
+    "youth_league":{"format":"champions_league_path_plus_domestic_champions_path","champions_path_clubs":36,"champions_path_matches":6,"champions_path_qualifiers":22,"domestic_champions_path_teams":50,"domestic_champions_path_rounds":3,"domestic_path_qualifiers":10,"knockout_round_of_32_teams":32}
+  },
+  "notes": [
+    "Competition data and promotion rules are season-versioned. Update this file when official regulations change.",
+    "Association access-list places are inputs generated from a season-specific UEFA access-list table; they are not inferred from club CSVs.",
+    "The provided Serie A spareggio positions are conditional and require tie verification/explicit match result input.",
+    "French national reserve pyramid and U19 formats are condensed game-model configurations; verify exact season rules before shipping."
+  ]
+}
