@@ -68,6 +68,20 @@ func set_training_focus(focus: String) -> void:
 	state["player"]["training_focus"] = focus
 	save_career()
 
+func invest(investment_type: String) -> bool:
+	if state.is_empty() or not CareerEngine.invest(state, investment_type):
+		return false
+	save_career()
+	return true
+
+func divest(investment_type: String) -> int:
+	if state.is_empty():
+		return 0
+	var proceeds := CareerEngine.divest(state, investment_type)
+	if proceeds > 0:
+		save_career()
+	return proceeds
+
 func spend_skill_point(attribute: String) -> bool:
 	if state.is_empty() or attribute not in CareerEngine.ATTRIBUTE_KEYS:
 		return false

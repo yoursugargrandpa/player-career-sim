@@ -92,6 +92,8 @@ static func _default_finances() -> Dictionary:
 		"tax_rate": 0.35,
 		"sponsor_weekly_eur": 0,
 		"pending_performance_bonus_eur": 0,
+		"conservative_principal_eur": 0,
+		"aggressive_principal_eur": 0,
 		"professional_team_weekly_eur": 0,
 		"living_cost_weekly_eur": 300,
 		"agent_level": 1,
@@ -143,6 +145,8 @@ static func advance_one_day(state: Dictionary) -> void:
 	if training_day:
 		_apply_training(state, focus)
 		_settle_weekly_finances(state)
+	if int(state["season_day"]) in [90, 180, 270, 360]:
+		_settle_quarterly_investments(state)
 	_process_birthdays(state)
 	_process_league_fixtures(state)
 	_process_cup_day(state)
@@ -178,6 +182,61 @@ static func _settle_weekly_finances(state: Dictionary) -> void:
 	while finances["ledger"].size() > 16:
 		finances["ledger"].pop_front()
 	state["finances"] = finances
+
+static func invest(state: Dictionary, investment_type: String) -> bool:
+	var minimum := 100000 if investment_type == "conservative" else (500000 if investment_type == "aggressive" else 0)
+	if minimum <= 0:
+		return false
+	var finances: Dictionary = state["finances"]
+	if int(finances["balance_eur"]) < minimum:
+		return false
+	var principal_key := "conservative_principal_eur" if investment_type == "conservative" else "aggressive_principal_eur"
+	finances[principal_key] = int(finances[principal_key]) + minimum
+	finances["balance_eur"] = int(finances["balance_eur"]) - minimum
+	_append_finance_entry(finances, {"date": date_label(state), "type": "investment_purchase", "investment": investment_type, "amount_eur": -minimum})
+	state["finances"] = finances
+	return true
+
+static func divest(state: Dictionary, investment_type: String) -> int:
+	var principal_key := "conservative_principal_eur" if investment_type == "conservative" else ("aggressive_principal_eur" if investment_type == "aggressive" else "")
+	if principal_key.is_empty():
+		return 0
+	var finances: Dictionary = state["finances"]
+	var principal := maxi(0, int(finances[principal_key]))
+	if principal == 0:
+		return 0
+	finances[principal_key] = 0
+	finances["balance_eur"] = int(finances["balance_eur"]) + principal
+	_append_finance_entry(finances, {"date": date_label(state), "type": "investment_sale", "investment": investment_type, "amount_eur": principal})
+	state["finances"] = finances
+	return principal
+
+static func _settle_quarterly_investments(state: Dictionary) -> void:
+	var finances: Dictionary = state["finances"]
+	if int(finances["conservative_principal_eur"]) <= 0 and int(finances["aggressive_principal_eur"]) <= 0:
+		return
+	var rng := _rng(state)
+	for investment_type in ["conservative", "aggressive"]:
+		var principal_key := "conservative_principal_eur" if investment_type == "conservative" else "aggressive_principal_eur"
+		var principal := maxi(0, int(finances[principal_key]))
+		if principal == 0:
+			continue
+		var annual_rate := rng.randf_range(0.05, 0.08) if investment_type == "conservative" else rng.randf_range(-0.15, 0.35)
+		var result := roundi(float(principal) * annual_rate / 4.0)
+		var cash_result := result
+		if investment_type == "aggressive" and result < 0:
+			finances[principal_key] = maxi(0, principal + result)
+			cash_result = 0
+		else:
+			finances["balance_eur"] = int(finances["balance_eur"]) + result
+		_append_finance_entry(finances, {"date": date_label(state), "type": "investment_return", "investment": investment_type, "annual_rate": annual_rate, "return_eur": result, "amount_eur": cash_result})
+	state["seed"] = rng.state
+	state["finances"] = finances
+
+static func _append_finance_entry(finances: Dictionary, entry: Dictionary) -> void:
+	finances["ledger"].append(entry)
+	while finances["ledger"].size() > 16:
+		finances["ledger"].pop_front()
 
 static func advance_to_next_event(state: Dictionary, max_days: int = 14) -> int:
 	var elapsed := 0

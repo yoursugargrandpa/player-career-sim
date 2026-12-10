@@ -68,10 +68,30 @@ func _build_dashboard() -> void:
 	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  獎盃 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies], 15, Color("#d6e2d1"))
 	var finances: Dictionary = state.finances
 	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, finances.last_net_wage_eur, finances.sponsor_weekly_eur, finances.last_weekly_expenses_eur, finances.pending_performance_bonus_eur], 15, Color("#9fd6ad"))
-	if not finances.ledger.is_empty():
-		var latest_finance_entry: Dictionary = finances.ledger.back()
-		var paid_net_wage: int = int(latest_finance_entry.gross_wage_eur) - int(latest_finance_entry.tax_eur)
-		_add_label("最近週結算：%s  ·  現金流 %+d EUR（稅後薪資 %d、獎金 %d、支出 %d）" % [latest_finance_entry.date, latest_finance_entry.amount_eur, paid_net_wage, latest_finance_entry.performance_bonus_eur, latest_finance_entry.expenses_eur], 13, Color("#92a6a8"))
+	var latest_weekly_settlement: Dictionary = {}
+	for finance_entry in finances.ledger:
+		if str(finance_entry.get("type", "")) == "weekly_settlement":
+			latest_weekly_settlement = finance_entry
+	if not latest_weekly_settlement.is_empty():
+		var paid_net_wage: int = int(latest_weekly_settlement.gross_wage_eur) - int(latest_weekly_settlement.tax_eur)
+		_add_label("最近週結算：%s  ·  現金流 %+d EUR（稅後薪資 %d、獎金 %d、支出 %d）" % [latest_weekly_settlement.date, latest_weekly_settlement.amount_eur, paid_net_wage, latest_weekly_settlement.performance_bonus_eur, latest_weekly_settlement.expenses_eur], 13, Color("#92a6a8"))
+	_add_label("投資本金：穩健 €%d  ·  進取 €%d" % [finances.conservative_principal_eur, finances.aggressive_principal_eur], 14, Color("#c4d0cc"))
+	_add_label("每季結算：穩健型年化 +5%～8%；進取型年化 -15%～+35%，虧損會降低進取型本金。" , 13, Color("#92a6a8"))
+	for index in range(finances.ledger.size() - 1, -1, -1):
+		var investment_entry: Dictionary = finances.ledger[index]
+		if str(investment_entry.get("type", "")) == "investment_return":
+			_add_label("最近投資結算：%s  ·  %s 報酬 %+d EUR（年化 %.1f%%）" % [investment_entry.date, "穩健" if investment_entry.investment == "conservative" else "進取", investment_entry.return_eur, float(investment_entry.annual_rate) * 100.0], 13, Color("#92a6a8"))
+			break
+	var investment_row := HBoxContainer.new()
+	page.add_child(investment_row)
+	if int(finances.balance_eur) >= 100000:
+		_add_button_to(investment_row, "投入穩健 €100,000", func(): CareerBridge.invest("conservative"); _refresh())
+	if int(finances.balance_eur) >= 500000:
+		_add_button_to(investment_row, "投入進取 €500,000", func(): CareerBridge.invest("aggressive"); _refresh())
+	if int(finances.conservative_principal_eur) > 0:
+		_add_button_to(investment_row, "撤回穩健本金", func(): CareerBridge.divest("conservative"); _refresh())
+	if int(finances.aggressive_principal_eur) > 0:
+		_add_button_to(investment_row, "撤回進取本金", func(): CareerBridge.divest("aggressive"); _refresh())
 	_add_separator()
 	_add_label("本週安排：%s" % _training_name(str(player.training_focus)), 18, Color("#f4f1de"))
 	var training_row := HBoxContainer.new()
