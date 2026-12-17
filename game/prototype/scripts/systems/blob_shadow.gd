@@ -31,7 +31,7 @@ func _process(_delta: float) -> void:
 	global_position = Vector3(target_position.x, ground_y, target_position.z)
 	var spread := 1.0 + spread_per_metre * height
 	var fade := 1.0 / (1.0 + alpha_falloff_per_metre * height)
-	global_scale = Vector3.ONE * (base_radius * spread)
+	scale = Vector3.ONE * (base_radius * spread)
 	var alpha := 0.30 * fade
 	if absf(alpha - last_alpha) > 0.005:
 		var shadow_material := material_override as ShaderMaterial

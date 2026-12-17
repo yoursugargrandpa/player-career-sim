@@ -4,6 +4,13 @@ const CareerEngine = preload("res://scripts/career_engine.gd")
 
 var page: VBoxContainer
 var name_input: LineEdit
+var nationality_picker: OptionButton
+var starting_country_picker: OptionButton
+var position_picker: OptionButton
+var preferred_foot_picker: OptionButton
+var skin_tone_picker: OptionButton
+var hair_color_picker: OptionButton
+var hair_style_picker: OptionButton
 
 func _ready() -> void:
 	CareerBridge.load_career()
@@ -41,14 +48,48 @@ func _refresh() -> void:
 func _build_new_career() -> void:
 	_add_label("PLAYER CAREER SIMULATOR", 30, Color("#f4f1de"))
 	_add_label("從 17 歲青訓球員開始，訓練、比賽並建立你的職業生涯。", 18, Color("#b7c9c8"))
-	_add_label("此原型使用虛構球隊與球員資料。", 14, Color("#92a6a8"))
+	_add_label("球隊名稱依 2026-27 賽季名單快照；球員與球隊能力值為原型模擬資料。", 14, Color("#92a6a8"))
 	name_input = LineEdit.new()
 	name_input.placeholder_text = "球員姓名"
 	name_input.text = "Alex Taylor"
+	name_input.max_length = 24
 	name_input.custom_minimum_size.y = 42
 	page.add_child(name_input)
+	nationality_picker = _add_picker_row("國籍", [
+		{"label": "英格蘭", "value": "ENG"}, {"label": "西班牙", "value": "ESP"}, {"label": "德國", "value": "GER"}, {"label": "義大利", "value": "ITA"}, {"label": "法國", "value": "FRA"}
+	])
+	starting_country_picker = _add_picker_row("生涯起始國家", [
+		{"label": "英格蘭", "value": "ENG"}, {"label": "西班牙", "value": "ESP"}, {"label": "德國", "value": "GER"}, {"label": "義大利", "value": "ITA"}, {"label": "法國", "value": "FRA"}
+	])
+	position_picker = _add_picker_row("場上位置", [
+		{"label": "前鋒", "value": "Forward"}, {"label": "中場", "value": "Midfielder"}, {"label": "後衛", "value": "Defender"}, {"label": "守門員", "value": "Goalkeeper"}
+	])
+	preferred_foot_picker = _add_picker_row("慣用腳", [
+		{"label": "右腳", "value": "Right"}, {"label": "左腳", "value": "Left"}
+	])
+	skin_tone_picker = _add_picker_row("膚色", [
+		{"label": "淺", "value": "#f1c9a5"}, {"label": "自然", "value": "#dca879"}, {"label": "橄欖", "value": "#ad7651"}, {"label": "棕", "value": "#754a35"}, {"label": "深", "value": "#432b24"}
+	])
+	hair_color_picker = _add_picker_row("髮色", [
+		{"label": "黑", "value": "#211b19"}, {"label": "棕", "value": "#54372b"}, {"label": "金", "value": "#b99853"}, {"label": "紅", "value": "#8f4935"}, {"label": "灰白", "value": "#c9c3b5"}
+	])
+	hair_style_picker = _add_picker_row("髮型", [
+		{"label": "短髮", "value": "short"}, {"label": "捲髮", "value": "curly"}, {"label": "長髮", "value": "long"}, {"label": "平頭", "value": "buzz"}
+	])
+	_add_label("起始國家會決定 2026-27 賽季頂級／次級聯賽的真實球隊名單，以及原型 U19 青訓賽事；國籍則決定代表隊徵召。慣用腳會影響跨身傳球與射門準度。", 13, Color("#92a6a8"))
 	_add_button("開始新生涯", func():
-		CareerBridge.new_career(name_input.text)
+		var profile := {
+			"nationality": _selected_value(nationality_picker, "ENG"),
+			"starting_country": _selected_value(starting_country_picker, "ENG"),
+			"position": _selected_value(position_picker, "Forward"),
+			"preferred_foot": _selected_value(preferred_foot_picker, "Right"),
+			"appearance": {
+				"skin_tone": _selected_value(skin_tone_picker, "#dca879"),
+				"hair_color": _selected_value(hair_color_picker, "#211b19"),
+				"hair_style": _selected_value(hair_style_picker, "short")
+			}
+		}
+		CareerBridge.new_career(name_input.text, profile)
 		_refresh()
 	)
 	if FileAccess.file_exists("user://career_save.json"):
@@ -60,13 +101,19 @@ func _build_dashboard() -> void:
 	var state: Dictionary = CareerBridge.state
 	var player: Dictionary = state.player
 	var club := _club_name(str(player.club_id))
-	var league := "頂級聯賽" if int(_club(str(player.club_id)).league) == 0 else "次級聯賽"
-	_add_label("CAREER HUB  ·  %s" % CareerEngine.date_label(state), 26, Color("#f4f1de"))
-	_add_label("%s  ·  %d 歲  ·  %s  ·  OVR %d  ·  %s / %s" % [player.name, player.age, player.position, CareerEngine.player_overall(state), club, league], 18, Color("#d6e2d1"))
+	var league_id := int(_club(str(player.club_id)).league)
+	var league := CareerEngine.league_name(state, league_id)
+	var world_name := str(state.get("world", {}).get("name_zh", "英格蘭"))
+	_add_label("CAREER HUB  ·  %s  ·  %s" % [CareerEngine.date_label(state), world_name], 26, Color("#f4f1de"))
+	_add_label("真實球會名稱 · %s 賽季名單（截至 %s）· 球隊能力值與賽果為原型模擬" % [state.world.get("roster_season", "2026-27"), state.world.get("roster_as_of", "2026-12-17")], 13, Color("#92a6a8"))
+	_add_label("%s  ·  %d 歲  ·  %s  ·  OVR %d  ·  %s / %s" % [player.name, player.age, _position_name(str(player.position)), CareerEngine.player_overall(state), club, league], 18, Color("#d6e2d1"))
+	_add_label("國籍 %s  ·  起始國家 %s  ·  慣用腳 %s" % [_country_name(str(player.get("nationality", "ENG"))), _country_name(str(player.get("starting_country", "ENG"))), "左腳" if str(player.get("preferred_foot", "Right")) == "Left" else "右腳"], 14, Color("#b7c9c8"))
+	var youth_status := "U19 資格至 18 歲" if int(player.age) >= 19 else CareerEngine.youth_league_name(state, league_id)
+	_add_label("青訓隊：%s  ·  %s" % [_youth_team_name(state, str(player.get("youth_team_id", ""))), youth_status], 14, Color("#b7c9c8"))
 	_add_label("體能 %.0f   狀態 %.0f   士氣 %.0f   教練信任 %.0f   傷停 %d 日" % [player.fitness, player.sharpness, player.morale, player.coach_trust, player.injury_days], 16, Color("#a8c7b5"))
 	_add_label("性格  職業素養 %.0f  團隊 %.0f  心態 %.0f  野心 %.0f  ·  教練：%s" % [player.personality.professionalism, player.personality.team_orientation, player.personality.match_mentality, player.personality.ambition, {"strict": "鐵血紀律型", "attacking": "鼓勵進攻型", "youth": "重用青訓型"}.get(str(state.coach_style), str(state.coach_style))], 14, Color("#b7c9c8"))
 	_add_label("生涯等級 %d  ·  XP %d  ·  可用能力點 %d  ·  動態潛力 %d" % [player.level, player.xp, player.skill_points, player.dynamic_potential], 15, Color("#e5c77b"))
-	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  獎盃 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies], 15, Color("#d6e2d1"))
+	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  一隊獎盃 %d  ·  U19 冠軍 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies, state.career_stats.get("youth_trophies", 0)], 15, Color("#d6e2d1"))
 	var finances: Dictionary = state.finances
 	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, finances.last_net_wage_eur, finances.sponsor_weekly_eur, finances.last_weekly_expenses_eur, finances.pending_performance_bonus_eur], 15, Color("#9fd6ad"))
 	var latest_weekly_settlement: Dictionary = {}
@@ -127,8 +174,10 @@ func _build_dashboard() -> void:
 	_add_separator()
 	_build_pending_event(state)
 	_build_fixture_actions(state)
-	_add_label("聯賽積分榜 · %s" % league, 19, Color("#f4f1de"))
-	_build_table(state, int(_club(str(player.club_id)).league))
+	_add_label("積分榜 · %s" % league, 19, Color("#f4f1de"))
+	_build_table(state, league_id)
+	_add_label("青訓積分榜 · %s" % CareerEngine.youth_league_name(state, league_id), 19, Color("#f4f1de"))
+	_build_youth_table(state, league_id)
 	_add_label("射手榜 · 進球 / 助攻", 17, Color("#f4f1de"))
 	var scorers := CareerEngine.sorted_scorers(state)
 	if scorers.is_empty():
@@ -152,7 +201,7 @@ func _build_dashboard() -> void:
 		CareerBridge.save_career()
 		_add_label("已儲存到本機 user://career_save.json", 14, Color("#9fd6ad"))
 	)
-	_add_label("背景賽事以攻／中／防戰力與 Poisson 進球模型模擬；此原型的球隊、賽程和事件均為虛構資料。", 13, Color("#92a6a8"))
+	_add_label("背景賽事以原型攻／中／防估值與 Poisson 進球模型模擬；聯賽名單依來源快照，青年賽制與賽程為簡化原型。", 13, Color("#92a6a8"))
 
 func _build_pending_event(state: Dictionary) -> void:
 	var event: Dictionary = state.pending_event
@@ -213,6 +262,16 @@ func _build_table(state: Dictionary, league_id: int) -> void:
 		var mark := " ▶" if str(club.id) == str(state.player.club_id) else ""
 		_add_label("%2d  %-24s %2d   %2d   %2d   %2d   %+3d   %2d%s" % [index + 1, club.name, stats.played, stats.won, stats.drawn, stats.lost, stats.gd, stats.points, mark], 14, Color("#f2e8cf") if mark != "" else Color("#c4d0cc"))
 
+func _build_youth_table(state: Dictionary, league_id: int) -> void:
+	_add_label("#   青訓球隊                     賽   勝   和   敗    +/-   分", 14, Color("#92a6a8"))
+	var table := CareerEngine.sorted_youth_table(state, league_id)
+	for index in range(table.size()):
+		var row: Dictionary = table[index]
+		var club: Dictionary = row.club
+		var stats: Dictionary = row.stats
+		var mark := " ▶" if str(club.id) == str(state.player.club_id) else ""
+		_add_label("%2d  %-24s %2d   %2d   %2d   %2d   %+3d   %2d%s" % [index + 1, str(club.name) + " U19", stats.played, stats.won, stats.drawn, stats.lost, stats.gd, stats.points, mark], 14, Color("#f2e8cf") if mark != "" else Color("#c4d0cc"))
+
 func _enter_match() -> void:
 	var payload := CareerBridge.prepare_match()
 	if payload.is_empty(): return
@@ -220,7 +279,9 @@ func _enter_match() -> void:
 
 func _next_fixture(state: Dictionary) -> Dictionary:
 	var candidates: Array = []
-	for fixture in state.fixtures:
+	for fixture in state.fixtures + state.get("youth_fixtures", []):
+		if str(fixture.get("competition", "")) == "youth_league" and int(state.player.get("age", 17)) >= 19:
+			continue
 		if not fixture.played and (str(fixture.home) == str(state.player.club_id) or str(fixture.away) == str(state.player.club_id)):
 			candidates.append(fixture)
 	if candidates.is_empty(): return {}
@@ -247,8 +308,39 @@ func _club(club_id: String) -> Dictionary:
 func _club_name(club_id: String) -> String:
 	return str(_club(club_id).name)
 
+func _youth_team_name(state: Dictionary, youth_team_id: String) -> String:
+	for youth_team in state.get("youth_teams", []):
+		if str(youth_team.get("id", "")) == youth_team_id:
+			return str(youth_team.get("name", youth_team_id))
+	return youth_team_id
+
 func _training_name(focus: String) -> String:
 	return {"technical": "技術", "physical": "體能", "mental": "戰術／心理", "rest": "休息"}.get(focus, focus)
+
+func _add_picker_row(caption: String, items: Array) -> OptionButton:
+	var row := HBoxContainer.new()
+	page.add_child(row)
+	_add_label_to(row, caption, 15, Color("#d6e2d1"))
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(220, 38)
+	for item in items:
+		var index := picker.item_count
+		picker.add_item(str(item.label))
+		picker.set_item_metadata(index, item.value)
+	row.add_child(picker)
+	return picker
+
+func _selected_value(picker: OptionButton, fallback: String) -> String:
+	if picker == null or picker.item_count == 0 or picker.selected < 0:
+		return fallback
+	var value: Variant = picker.get_item_metadata(picker.selected)
+	return str(value) if value != null else fallback
+
+func _country_name(code: String) -> String:
+	return {"ENG": "英格蘭", "ESP": "西班牙", "GER": "德國", "ITA": "義大利", "FRA": "法國"}.get(code, code)
+
+func _position_name(position: String) -> String:
+	return {"Forward": "前鋒", "Midfielder": "中場", "Defender": "後衛", "Goalkeeper": "守門員"}.get(position, position)
 
 func _add_separator() -> void:
 	var line := HSeparator.new()

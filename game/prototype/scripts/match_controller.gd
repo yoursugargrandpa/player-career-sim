@@ -241,16 +241,21 @@ func _create_players() -> void:
 	var blue := _material(Color(0.12, 0.42, 0.92))
 	var red := _material(Color(0.88, 0.2, 0.16))
 	var home_positions: Array[Vector2] = TeamTactics.FORMATION_433
+	var human_slot := 9
+	if CareerBridge.has_career() and str(CareerBridge.state.player.get("position", "Forward")) == "Goalkeeper":
+		human_slot = 0
 	for i in range(home_positions.size()):
 		var p := home_positions[i]
 		var is_keeper := i == 0
-		var home_player := _create_player(0, i, Vector3(p.x, 0.92, p.y), blue, i == 9, is_keeper)
+		var is_human := i == human_slot
+		var home_player := _create_player(0, i, Vector3(p.x, 0.92, p.y), blue, is_human, is_keeper)
 		team_players[0].append(home_player)
 		players.append(home_player)
 		var away_player := _create_player(1, i, Vector3(-p.x, 0.92, -p.y), red, false, is_keeper)
 		team_players[1].append(away_player)
 		players.append(away_player)
-		human_player = home_player if i == 9 else human_player
+		if is_human:
+			human_player = home_player
 
 func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Material, is_human: bool, is_keeper: bool) -> CharacterBody3D:
 	var body := CharacterBody3D.new()
@@ -276,7 +281,9 @@ func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Mate
 		for attribute_key in career_attributes:
 			if _has_player_property(attributes, str(attribute_key)):
 				attributes.set(str(attribute_key), career_attributes[attribute_key])
-	if is_keeper:
+		attributes.preferred_foot = CareerBridge.match_player_preferred_foot()
+	var is_career_goalkeeper := is_human and CareerBridge.has_career() and str(CareerBridge.state.player.get("position", "")) == "Goalkeeper"
+	if is_keeper and not is_career_goalkeeper:
 		attributes.pace = 42
 		attributes.acceleration = 48
 		attributes.goalkeeper_reflexes = 68
@@ -298,6 +305,8 @@ func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Mate
 	mesh.mesh = capsule
 	mesh.material_override = material
 	body.add_child(mesh)
+	if is_human and CareerBridge.has_career():
+		_add_player_appearance(body, CareerBridge.state.player.get("appearance", {}))
 	var marker := MeshInstance3D.new()
 	var marker_mesh := CylinderMesh.new()
 	marker_mesh.top_radius = 0.58
@@ -311,6 +320,36 @@ func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Mate
 	add_child(body)
 	_attach_blob_shadow(body, 0.92, 0.38)
 	return body
+
+func _add_player_appearance(body: CharacterBody3D, appearance: Dictionary) -> void:
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.22
+	head_mesh.height = 0.44
+	head.mesh = head_mesh
+	head.position = Vector3(0.0, 0.66, 0.0)
+	head.material_override = _material(Color(str(appearance.get("skin_tone", "#dca879"))))
+	body.add_child(head)
+	var hair := MeshInstance3D.new()
+	var hair_mesh := SphereMesh.new()
+	hair_mesh.radius = 0.235
+	hair_mesh.height = 0.47
+	hair.mesh = hair_mesh
+	hair.material_override = _material(Color(str(appearance.get("hair_color", "#211b19"))))
+	match str(appearance.get("hair_style", "short")):
+		"curly":
+			hair.position = Vector3(0.0, 0.84, 0.0)
+			hair.scale = Vector3(1.12, 0.7, 1.12)
+		"long":
+			hair.position = Vector3(0.0, 0.75, 0.0)
+			hair.scale = Vector3(1.0, 1.05, 1.0)
+		"buzz":
+			hair.position = Vector3(0.0, 0.83, 0.0)
+			hair.scale = Vector3(1.0, 0.45, 1.0)
+		_:
+			hair.position = Vector3(0.0, 0.84, 0.0)
+			hair.scale = Vector3(1.0, 0.58, 1.0)
+	body.add_child(hair)
 
 func _has_player_property(resource: Resource, property_name: String) -> bool:
 	for property in resource.get_property_list():
@@ -901,6 +940,7 @@ func _pass_from(passer: CharacterBody3D, receiver: CharacterBody3D, pass_type: i
 	var pressure := _nearest_opponent_distance(passer)
 	var difficulty_assist: float = Tuning.DIFFICULTY_ASSIST[difficulty_level - 1] if passer == human_player else 1.0
 	var error_angle := deg_to_rad((lerpf(15.0, 2.0, skill / 100.0) + (5.0 if pressure < 2.0 else 0.0)) * (1.35 - difficulty_assist * 0.55))
+	error_angle += deg_to_rad(_preferred_foot_error_degrees(passer, aim, 2.0))
 	if passer != human_player and randf() < Tuning.DIFFICULTY_ERROR_CHANCE[difficulty_level - 1]:
 		error_angle += deg_to_rad(randf_range(2.0, 9.0))
 	var deviation := randf_range(-error_angle, error_angle)
@@ -920,6 +960,15 @@ func _pass_from(passer: CharacterBody3D, receiver: CharacterBody3D, pass_type: i
 	if passer == human_player:
 		match_rating = minf(10.0, match_rating + 0.01)
 	last_pass_assister = passer
+
+func _preferred_foot_error_degrees(kicker: CharacterBody3D, aim: Vector3, penalty: float) -> float:
+	if kicker != human_player or aim.is_zero_approx():
+		return 0.0
+	var attributes: Resource = kicker.get_meta("attributes")
+	var local_aim := (kicker.global_transform.basis.inverse() * aim).normalized()
+	var preferred_foot := str(attributes.preferred_foot)
+	var crosses_body := (preferred_foot == "Right" and local_aim.x < -0.2) or (preferred_foot == "Left" and local_aim.x > 0.2)
+	return penalty if crosses_body else 0.0
 
 func _choose_receiver(pass_type: int, passer: CharacterBody3D = null) -> CharacterBody3D:
 	if passer == null:
@@ -951,10 +1000,7 @@ func _shoot_from(shooter: CharacterBody3D, direction_sign: int, charge: float = 
 	var alignment_dot := clampf(body_forward.dot(aim_flat), -1.0, 1.0)
 	error_degrees += rad_to_deg(acos(alignment_dot)) * 0.08
 	error_degrees += _shooting_pressure_penalty(shooter, aim_flat)
-	var preferred_foot: String = attributes.preferred_foot
-	var local_aim := shooter.global_transform.basis.inverse() * aim
-	if (preferred_foot == "Right" and local_aim.x < -2.0) or (preferred_foot == "Left" and local_aim.x > 2.0):
-		error_degrees += 2.5
+	error_degrees += _preferred_foot_error_degrees(shooter, aim, 2.5)
 	var error := deg_to_rad(error_degrees * (1.35 - difficulty_assist * 0.55))
 	if shooter != human_player and randf() < Tuning.DIFFICULTY_ERROR_CHANCE[difficulty_level - 1]:
 		error += deg_to_rad(randf_range(2.0, 8.0))

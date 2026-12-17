@@ -16,8 +16,8 @@ func _ready() -> void:
 func has_career() -> bool:
 	return not state.is_empty()
 
-func new_career(player_name: String) -> void:
-	state = CareerEngine.create_career(player_name)
+func new_career(player_name: String, profile: Dictionary = {}) -> void:
+	state = CareerEngine.create_career(player_name, profile)
 	active_fixture = {}
 	active_match = false
 	match_result_recorded = false
@@ -32,7 +32,7 @@ func load_career() -> bool:
 		state = {}
 		return false
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if not parsed is Dictionary or int(parsed.get("schema_version", 0)) not in [1, 2, 3, 4]:
+	if not parsed is Dictionary or int(parsed.get("schema_version", 0)) not in [1, 2, 3, 4, 5, 6, 7]:
 		state = {}
 		return false
 	state = CareerEngine._normalise_loaded_state(parsed)
@@ -129,9 +129,10 @@ func match_title() -> String:
 	var player_club := str(state["player"]["club_id"])
 	var home := str(active_fixture.home)
 	var away := str(active_fixture.away)
-	var first := _club_name(player_club)
-	var second := _club_name(away if home == player_club else home)
-	return "%s vs %s" % [first, second]
+	var first := CareerEngine.fixture_team_name(state, active_fixture, player_club)
+	var second := CareerEngine.fixture_team_name(state, active_fixture, away if home == player_club else home)
+	var league_id := int(active_fixture.get("league_id", CareerEngine._club_by_id(state, home).league))
+	return "%s · %s vs %s" % [CareerEngine.competition_name(state, str(active_fixture.get("competition", "league")), league_id), first, second]
 
 func submit_match_result(goals_for: int, goals_against: int, rating: float, minutes: int, events: Dictionary = {}) -> void:
 	if not active_match or match_result_recorded or state.is_empty():
@@ -156,6 +157,11 @@ func match_player_attributes() -> Dictionary:
 	if state.is_empty():
 		return {}
 	return state["player"]["attributes"].duplicate(true)
+
+func match_player_preferred_foot() -> String:
+	if state.is_empty():
+		return "Right"
+	return str(state["player"].get("preferred_foot", "Right"))
 
 func return_to_career() -> void:
 	active_match = false
