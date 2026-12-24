@@ -112,7 +112,7 @@ func _process(delta: float) -> void:
 				_set_message("Full-time · Press Enter to restart")
 	if match_phase == "full_time" and CareerBridge.active_match and not CareerBridge.match_result_recorded:
 		CareerBridge.submit_match_result(home_score, away_score, match_rating, 90, {"goals": career_goals, "assists": career_assists, "interceptions": career_interceptions, "successful_passes": career_completed_passes, "dribble_moves": career_dribble_moves, "sprint_load_seconds": sprint_load_seconds})
-	_update_camera()
+	_update_camera(delta)
 	_update_hud()
 
 func _physics_process(delta: float) -> void:
@@ -1473,7 +1473,7 @@ func _home_position_for(p: CharacterBody3D) -> Vector3:
 	var initial: Vector3 = p.get_meta("start_position")
 	return Vector3(initial.x * float(attack_sign), 0.92, initial.z * float(attack_sign))
 
-func _update_camera() -> void:
+func _update_camera(delta: float) -> void:
 	var focus_ball := Input.is_physical_key_pressed(KEY_TAB)
 	var active_mode := 1 if focus_ball else camera_mode
 	broadcast_camera.current = active_mode == 0
@@ -1489,7 +1489,7 @@ func _update_camera() -> void:
 	var distance_to_goal := minf(absf(FIELD_HALF_LENGTH - absf(ball.global_position.z)), 30.0)
 	follow_camera.fov = 62.0 - zoom_steps[1] * 3.0
 	broadcast_camera.fov = -zoom_steps[0] * 3.0 + lerpf(45.0, 53.0, clampf((distance_to_goal - 5.0) / 25.0, 0.0, 1.0))
-	broadcast_camera.global_position = broadcast_camera.global_position.lerp(desired_broadcast_position, 0.035)
+	broadcast_camera.global_position = broadcast_camera.global_position.lerp(desired_broadcast_position, 1.0 - pow(0.965, delta * 60.0))
 	broadcast_camera.look_at(broadcast_target, Vector3.UP)
 	var attack := _team_attack_sign(0)
 	var follow_offset := Vector3(0.0, 6.5, -float(attack) * 8.0)
@@ -1499,7 +1499,7 @@ func _update_camera() -> void:
 		follow_target = ball.global_position + Vector3(0.0, 0.3, 0.0)
 		follow_offset = Vector3(0.0, 8.0, -float(attack) * 11.0)
 		camera_anchor = ball.global_position
-	follow_camera.global_position = follow_camera.global_position.lerp(camera_anchor + follow_offset, 0.16)
+	follow_camera.global_position = follow_camera.global_position.lerp(camera_anchor + follow_offset, 1.0 - pow(0.84, delta * 60.0))
 	follow_camera.look_at(follow_target, Vector3.UP)
 	_update_ball_indicator(viewport_size, active_mode)
 	_update_position_hint()
