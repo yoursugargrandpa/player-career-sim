@@ -482,9 +482,10 @@ static func advance_one_day(state: Dictionary) -> void:
 	if int(state["season_day"]) in [90, 180, 270, 360]:
 		_settle_quarterly_investments(state)
 	_process_birthdays(state)
+	# Reserve the playable fixture for knockout games, then senior league, then U19.
+	_process_cup_day(state)
 	_process_league_fixtures(state)
 	_process_youth_fixtures(state)
-	_process_cup_day(state)
 	_process_calendar_events(state)
 	if int(state["season_day"]) >= 365 and state["pending_fixture"].is_empty() and state["pending_event"].is_empty():
 		_finish_season(state)
@@ -747,20 +748,16 @@ static func _process_birthdays(state: Dictionary) -> void:
 	state["player"] = player
 
 static func _process_league_fixtures(state: Dictionary) -> void:
-	for fixture in state["fixtures"]:
-		if fixture.played or int(fixture.date_day) != int(state["season_day"]):
-			continue
-		if _contains_player(fixture, state):
-			state["pending_fixture"] = fixture.duplicate(true)
-		else:
-			var result := simulate_fixture(state, fixture)
-			_apply_fixture_result(state, fixture, result.home, result.away, result.scorers)
+	_process_fixture_list(state, state.fixtures)
 
 static func _process_youth_fixtures(state: Dictionary) -> void:
-	for fixture in state["youth_fixtures"]:
+	_process_fixture_list(state, state.youth_fixtures)
+
+static func _process_fixture_list(state: Dictionary, fixtures: Array) -> void:
+	for fixture in fixtures:
 		if fixture.played or int(fixture.date_day) != int(state["season_day"]):
 			continue
-		if _contains_player(fixture, state):
+		if state.pending_fixture.is_empty() and _contains_player(fixture, state):
 			state["pending_fixture"] = fixture.duplicate(true)
 		else:
 			var result := simulate_fixture(state, fixture)
@@ -812,6 +809,8 @@ static func _cup_bye_count(team_count: int) -> int:
 	return 2 * target_size - team_count
 
 static func _finish_cup_round(state: Dictionary) -> void:
+	if int(state.cup_round) >= CUP_DAYS.size():
+		return
 	var next_round: Array = state.get("cup_next_teams", [])
 	if next_round.size() == 1:
 		state["history"].append({"date": date_label(state), "event": "cup_winner", "club": next_round[0]})
@@ -1015,22 +1014,10 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 		if home_goals == away_goals:
 			winner = str(fixture.home) if int(state.seed) % 2 == 0 else str(fixture.away)
 		state["cup_next_teams"].append(winner)
-		for cup_game in state["cup_fixtures"]:
-			if str(cup_game.id) == str(fixture.id):
-				cup_game.played = true
-				cup_game.home_goals = home_goals
-				cup_game.away_goals = away_goals
-				break
-		var all_round_played := true
-		for cup_game in state["cup_fixtures"]:
-			if not cup_game.played:
-				all_round_played = false
-		if all_round_played:
-			_finish_cup_round(state)
-	_process_remaining_cup_games(state, int(fixture.date_day))
+		_process_remaining_cup_games(state)
 	_process_calendar_events(state)
 
-static func _process_remaining_cup_games(state: Dictionary, day: int) -> void:
+static func _process_remaining_cup_games(state: Dictionary) -> void:
 	for fixture in state["cup_fixtures"]:
 		if fixture.played:
 			continue
@@ -1223,6 +1210,9 @@ static func _finish_season(state: Dictionary) -> void:
 	state["season_day"] = 0
 	state["event_state"]["season_counts"] = {}
 	state["cup_round"] = 0
+	state["cup_fixtures"] = []
+	state["cup_next_teams"] = []
+	state["scorers"] = {}
 	state["cup_teams"] = _cup_team_order(state["league_teams"])
 	state["fixtures"] = _create_league_fixtures(state["league_teams"])
 	state["youth_teams"] = _create_youth_teams(state["clubs"])
