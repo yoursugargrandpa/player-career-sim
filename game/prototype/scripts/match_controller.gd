@@ -74,6 +74,8 @@ var last_touch_team := -1
 var last_touch_player: CharacterBody3D
 
 func _ready() -> void:
+	# Keep Esc and Enter responsive while the physics server is paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_create_pitch()
 	_create_goals()
 	_create_players()
@@ -83,6 +85,9 @@ func _ready() -> void:
 	_set_message("Press Enter to start · +/- changes half length")
 
 func _process(delta: float) -> void:
+	if match_phase == "paused":
+		_update_hud()
+		return
 	if message_time > 0.0:
 		message_time = maxf(0.0, message_time - delta)
 	if skill_time > 0.0:
@@ -104,6 +109,9 @@ func _process(delta: float) -> void:
 	if match_phase == "first_half" or match_phase == "second_half":
 		half_elapsed_seconds += delta
 		if half_elapsed_seconds >= float(half_length_minutes * 60):
+			half_elapsed_seconds = float(half_length_minutes * 60)
+			charge_key = KEY_NONE
+			ball.freeze = true
 			if match_phase == "first_half":
 				match_phase = "halftime"
 				_set_message("Half-time · Press Enter for the second half")
@@ -167,7 +175,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.pressed and match_phase == "paused":
 		if key == KEY_ENTER or key == KEY_KP_ENTER:
-			match_phase = phase_before_pause
+			_toggle_pause()
 		return
 	if match_phase != "first_half" and match_phase != "second_half":
 		return
@@ -275,6 +283,7 @@ func _create_player(team: int, shirt_number: int, spawn: Vector3, material: Mate
 	if is_human and CareerBridge.has_career():
 		career_fitness = float(CareerBridge.state.player.fitness)
 	body.set_meta("stamina", career_fitness)
+	body.set_meta("initial_stamina", career_fitness)
 	body.set_meta("slide_timer", 0.0)
 	body.set_meta("action_state", "idle")
 	body.set_meta("ai_state", "hold_shape")
@@ -1389,6 +1398,17 @@ func _register_goal(scoring_team: int) -> void:
 	_begin_restart("kick_off", 1 - scoring_team, Vector3(0.0, BALL_RADIUS + 0.02, 0.0))
 
 func _reset_ball_to_center() -> void:
+	offside_candidates.clear()
+	charge_key = KEY_NONE
+	skill_time = 0.0
+	skill_push = Vector3.ZERO
+	action_cooldown = 0.0
+	human_recovery_time = 0.0
+	slide_recovery_pending = false
+	human_player.set_meta("slide_timer", 0.0)
+	pending_player_request = ""
+	pending_request_time = 0.0
+	last_pass_assister = null
 	_set_holder(null)
 	ball.global_position = Vector3(0, BALL_RADIUS + 0.05, 0)
 	ball.linear_velocity = Vector3.ZERO
@@ -1416,6 +1436,9 @@ func _start_match() -> void:
 	for player in players:
 		player.global_position = _home_position_for(player)
 		player.velocity = Vector3.ZERO
+		player.set_meta("stamina", player.get_meta("initial_stamina"))
+		player.set_meta("yellow_cards", 0)
+		player.set_meta("sent_off", false)
 	_reset_ball_to_center()
 	match_phase = "first_half"
 	restart_type = "kick_off"
@@ -1454,11 +1477,16 @@ func _toggle_pause() -> void:
 	if match_phase == "first_half" or match_phase == "second_half":
 		phase_before_pause = match_phase
 		match_phase = "paused"
+		get_tree().paused = true
 		charge_key = KEY_NONE
-		_set_message("Paused · Esc to continue")
 	elif match_phase == "paused":
+		get_tree().paused = false
 		match_phase = phase_before_pause
 		_set_message("Play")
+
+func _exit_tree() -> void:
+	if match_phase == "paused":
+		get_tree().paused = false
 
 func _relative_direction(side_input: float, forward_input: float, team: int) -> Vector3:
 	var sign := _team_attack_sign(team)
@@ -1560,11 +1588,13 @@ func _update_ball_indicator(viewport_size: Vector2, active_mode: int) -> void:
 func _update_hud() -> void:
 	var phase_label := "PRE-MATCH"
 	var clock := "00:00"
-	if match_phase == "first_half" or match_phase == "second_half" or match_phase == "paused":
-		var current_half := phase_before_pause if match_phase == "paused" else match_phase
+	if match_phase in ["first_half", "second_half", "paused", "restart"]:
+		var current_half := phase_before_pause if match_phase in ["paused", "restart"] else match_phase
 		phase_label = "1ST HALF" if current_half == "first_half" else "2ND HALF"
-		var minutes := int(minf(45.0, half_elapsed_seconds / float(half_length_minutes * 60) * 45.0))
-		clock = "%02d:00" % minutes
+		var seconds := int(clampf(half_elapsed_seconds / (half_length_minutes * 60.0), 0.0, 1.0) * 2700.0)
+		if current_half == "second_half":
+			seconds += 2700
+		clock = "%02d:%02d" % [floori(seconds / 60.0), seconds % 60]
 	elif match_phase == "halftime":
 		phase_label = "HALF-TIME"
 		clock = "45:00"
@@ -1586,7 +1616,7 @@ func _update_hud() -> void:
 		controls = restart_message
 	else:
 		controls += "\nF + WASD Dribble move · F+L Fake shot · Space Header · T Short / Y Through / U Shoot request"
-	var status := message if message_time > 0.0 else controls
+	var status := message if message_time > 0.0 and match_phase not in ["paused", "full_time", "halftime"] else controls
 	var grade := "%.1f" % match_rating
 	var difficulty_name: String = Tuning.DIFFICULTY_NAMES[difficulty_level - 1]
 	var scoreboard := "BLUE  %d  -  %d  RED" % [home_score, away_score]
