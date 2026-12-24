@@ -111,6 +111,22 @@ func _show_forecast(title: String, forecast: Dictionary) -> void:
 		color = Color("#ffab91") if forecast.covered_weeks <= 4 else Color("#e5c77b")
 	_add_label(text, 14, color)
 
+func _show_sponsors(state: Dictionary) -> void:
+	var contract: Dictionary = state.finances.sponsor_contract
+	if not contract.is_empty():
+		var until_bonus := (int(contract.weeks) - 1) % 13 + 1
+		_add_label("%s  ·  合約剩 %d 週  ·  %d 週後結算出場獎金 €%d  ·  進度 %d / %d 場" % [contract.title, contract.weeks, until_bonus, contract.bonus, contract.appearances, contract.target], 14, Color("#e5c77b"))
+		return
+	for offer in CareerEngine.sponsor_offers(state):
+		_add_label("%s  ·  %d 週  ·  每週 €%d  ·  每 13 週出場滿 %d 場另領 €%d  ·  已扣經紀費 %d%%" % [offer.title, offer.weeks, offer.weekly, offer.target, offer.bonus, offer.commission], 14, Color("#c4d0cc"))
+		if offer.eligible:
+			_add_button("簽約「%s」" % offer.title, func():
+				CareerBridge.sign_sponsor(offer.id)
+				_refresh()
+			)
+		else:
+			_add_label("需要聲望 %d，目前 %.1f" % [offer.reputation, state.player.reputation], 13, Color("#92a6a8"))
+
 func _build_dashboard() -> void:
 	var state: Dictionary = CareerBridge.state
 	var player: Dictionary = state.player
@@ -132,11 +148,14 @@ func _build_dashboard() -> void:
 	var forecast := CareerEngine.weekly_forecast(finances)
 	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, forecast.gross_wage_eur - forecast.tax_eur, forecast.sponsor_eur, forecast.expenses_eur, forecast.performance_bonus_eur], 15, Color("#9fd6ad"))
 	_show_forecast("現金預估", forecast)
+	_show_sponsors(state)
 	var latest_weekly_settlement: Dictionary = {}
 	for finance_entry in finances.ledger:
 		if str(finance_entry.get("type", "")) == "weekly_settlement":
 			latest_weekly_settlement = finance_entry
 	if not latest_weekly_settlement.is_empty():
+		if int(latest_weekly_settlement.get("sponsor_bonus_eur", 0)) > 0:
+			_add_label("本週另領贊助出場獎金 €%d" % latest_weekly_settlement.sponsor_bonus_eur, 14, Color("#9fd6ad"))
 		var paid_net_wage: int = int(latest_weekly_settlement.gross_wage_eur) - int(latest_weekly_settlement.tax_eur)
 		_add_label("最近週結算：%s  ·  現金流 %+d EUR（稅後薪資 %d、獎金 %d、支出 %d）" % [latest_weekly_settlement.date, latest_weekly_settlement.amount_eur, paid_net_wage, latest_weekly_settlement.performance_bonus_eur, latest_weekly_settlement.expenses_eur], 13, Color("#92a6a8"))
 	_add_label("投資本金：穩健 €%d  ·  進取 €%d" % [finances.conservative_principal_eur, finances.aggressive_principal_eur], 14, Color("#c4d0cc"))

@@ -411,6 +411,7 @@ static func _default_finances() -> Dictionary:
 		"weekly_gross_wage_eur": 1600,
 		"tax_rate": 0.35,
 		"sponsor_weekly_eur": 0,
+		"sponsor_contract": {},
 		"pending_performance_bonus_eur": 0,
 		"conservative_principal_eur": 0,
 		"aggressive_principal_eur": 0,
@@ -488,27 +489,68 @@ static func advance_one_day(state: Dictionary) -> void:
 	if int(state["season_day"]) >= 365 and state["pending_fixture"].is_empty() and state["pending_event"].is_empty():
 		_finish_season(state)
 
+const SPONSORS := {
+	"local": {"title": "社區體育用品店", "reputation": 10, "weekly": 200, "target": 4, "bonus": 500, "weeks": 13},
+	"kit": {"title": "全國球鞋品牌", "reputation": 25, "weekly": 450, "target": 8, "bonus": 2400, "weeks": 26}
+}
+
+static func sponsor_offers(state: Dictionary) -> Array:
+	var finances: Dictionary = state.finances
+	var level := clampi(int(finances.agent_level), 0, 3)
+	if level == 0 or not finances.sponsor_contract.is_empty() or int(finances.sponsor_weekly_eur) > 0:
+		return []
+	var multiplier: float = [0.0, 1.0, 1.25, 1.65][level]
+	var commission: int = [0, 8, 12, 18][level]
+	var offers := []
+	for id in SPONSORS:
+		var terms: Dictionary = SPONSORS[id].duplicate()
+		terms["id"] = id
+		terms["eligible"] = float(state.player.reputation) >= int(terms.reputation)
+		terms["commission"] = commission
+		terms["weekly"] = roundi(terms.weekly * multiplier * (1.0 - commission / 100.0))
+		terms["bonus"] = roundi(terms.bonus * multiplier * (1.0 - commission / 100.0))
+		offers.append(terms)
+	return offers
+
+static func sign_sponsor(state: Dictionary, id: String) -> bool:
+	for terms in sponsor_offers(state):
+		if terms.id == id and terms.eligible:
+			terms["appearances"] = 0
+			state.finances.sponsor_contract = terms
+			state.finances.sponsor_weekly_eur = terms.weekly
+			return true
+	return false
+
 static func weekly_forecast(finances: Dictionary, setup_cost: int = 0, added_weekly_cost: int = 0) -> Dictionary:
 	var gross_wage := maxi(0, int(finances["weekly_gross_wage_eur"]))
 	var tax := roundi(float(gross_wage) * clampf(float(finances["tax_rate"]), 0.0, 0.7))
 	var net_wage := gross_wage - tax
 	var sponsor := maxi(0, int(finances["sponsor_weekly_eur"]))
+	var contract: Dictionary = finances.sponsor_contract
+	var weeks_left := int(contract.get("weeks", 0))
+	var sponsor_bonus := 0
+	if weeks_left % 13 == 1 and int(contract.appearances) >= int(contract.target):
+		sponsor_bonus = int(contract.bonus)
 	var bonus := maxi(0, int(finances["pending_performance_bonus_eur"]))
 	var expenses := maxi(0, int(finances["living_cost_weekly_eur"])) + maxi(0, int(finances["professional_team_weekly_eur"])) + maxi(0, int(finances["personal_coach_weekly_eur"]))
 	expenses += added_weekly_cost
 	var recurring := net_wage + sponsor - expenses
 	var cash := int(finances.balance_eur) - setup_cost
-	var next_balance := cash + recurring + bonus
+	var next_balance := cash + recurring + bonus + sponsor_bonus
 	var weeks := -1
 	if cash < 0 or next_balance < 0:
 		weeks = 0
 	elif recurring < 0:
-		weeks = floori(float(cash + bonus) / -recurring)
+		weeks = floori(float(cash + bonus + sponsor_bonus) / -recurring)
+	if weeks_left > 0 and (weeks == -1 or weeks >= weeks_left) and recurring < sponsor:
+		var at_expiry := next_balance + (weeks_left - 1) * recurring
+		weeks = weeks_left + floori(float(at_expiry) / (sponsor - recurring))
 	return {
 		"recurring_eur": recurring,
 		"next_balance_eur": next_balance,
 		"covered_weeks": weeks,
-		"amount_eur": recurring + bonus,
+		"amount_eur": recurring + bonus + sponsor_bonus,
+		"sponsor_bonus_eur": sponsor_bonus,
 		"gross_wage_eur": gross_wage,
 		"tax_eur": tax,
 		"sponsor_eur": sponsor,
@@ -523,6 +565,14 @@ static func _settle_weekly_finances(state: Dictionary) -> void:
 	finances["last_net_wage_eur"] = entry.gross_wage_eur - entry.tax_eur
 	finances["last_weekly_expenses_eur"] = entry.expenses_eur
 	finances["pending_performance_bonus_eur"] = 0
+	var contract: Dictionary = finances.sponsor_contract
+	if not contract.is_empty():
+		contract.weeks = int(contract.weeks) - 1
+		if int(contract.weeks) % 13 == 0:
+			contract.appearances = 0
+		if contract.weeks == 0:
+			finances.sponsor_contract = {}
+			finances.sponsor_weekly_eur = 0
 	entry["date"] = date_label(state)
 	entry["type"] = "weekly_settlement"
 	finances["ledger"].append(entry)
@@ -880,6 +930,8 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 			if str(scheduled_cup_fixture.id) == str(fixture.id):
 				fixture = scheduled_cup_fixture
 				break
+	if fixture.get("played", false):
+		return
 	var club_id := str(state["player"]["club_id"])
 	var is_home := str(fixture.home) == club_id
 	var home_goals := goals_for if is_home else goals_against
@@ -931,6 +983,9 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 		state["history"].append({"date": date_label(state), "event": "injury", "days": int(player.injury_days)})
 	if minutes > 0:
 		player["next_match_injury_risk_multiplier"] = 1.0
+		var contract: Dictionary = state.finances.sponsor_contract
+		if not contract.is_empty():
+			contract.appearances = int(contract.appearances) + 1
 	player["sharpness"] = minf(100.0, float(player.sharpness) + (8.0 if minutes > 0 else -2.0))
 	player["morale"] = clampf(float(player.morale) + (rating - 6.0) * 2.2, 0.0, 100.0)
 	player["coach_trust"] = clampf(float(player.coach_trust) + (rating - 6.0) * 1.5 + (1.5 if minutes >= 60 else -0.6), 0.0, 100.0)

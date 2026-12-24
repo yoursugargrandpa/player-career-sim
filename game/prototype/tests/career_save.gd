@@ -37,8 +37,10 @@ func run() -> void:
 	var legacy: Dictionary = bridge.state.duplicate(true)
 	legacy.schema_version = 6
 	legacy.player.erase("reputation")
+	legacy.finances.erase("sponsor_contract")
 	replace_file(path, JSON.stringify(legacy))
 	check(bridge.load_career() and bridge.state.player.reputation == 10, "Upgrade legacy save")
+	check(bridge.state.finances.sponsor_contract.is_empty(), "Missing sponsorship defaults")
 	var original := FileAccess.get_file_as_string(path)
 	DirAccess.make_dir_absolute(path + ".tmp")
 	bridge.state.player.name = "Unsaved"
