@@ -135,12 +135,20 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if match_phase != "first_half" and match_phase != "second_half":
 		return
+	# Rule on the previous physics step before a new touch can change attribution.
+	if MatchRules.is_out(ball.global_position):
+		_check_goal_or_out()
+		return
 	_update_human(delta)
 	_update_ai(delta)
 	_resolve_possession()
+	if match_phase == "restart":
+		return
 	_dribble_ball(delta)
 	BallPhysics.apply_forces(ball)
-	_check_goal_or_out()
+	var approaching := MatchRules.is_goal(ball.global_position + ball.linear_velocity * delta)
+	if approaching != 0 and ball.linear_velocity.z * approaching > 0.0:
+		_try_goalkeeper_save(approaching, 0 if approaching == attack_sign else 1)
 	_advance_dribble_move(delta)
 
 func _input(event: InputEvent) -> void:
@@ -805,6 +813,8 @@ func _award_foul(fouling_team: int, location: Vector3) -> void:
 	_begin_restart(restart_kind, awarded_team, restart_point)
 
 func _begin_restart(kind: String, team: int, location: Vector3) -> void:
+	offside_candidates.clear()
+	last_pass_assister = null
 	restart_type = kind
 	restart_team = team
 	restart_position = location
@@ -1368,8 +1378,6 @@ func _check_goal_or_out() -> void:
 	var goal_side := MatchRules.is_goal(ball.global_position)
 	if goal_side != 0:
 		var scoring_team := 0 if goal_side == attack_sign else 1
-		if _try_goalkeeper_save(goal_side, scoring_team):
-			return
 		_register_goal(scoring_team)
 		return
 	if not MatchRules.is_out(ball.global_position):
@@ -1378,7 +1386,7 @@ func _check_goal_or_out() -> void:
 	location.y = BALL_RADIUS + 0.02
 	var restart_kind := "throw_in"
 	var team := 1 - last_touch_team if last_touch_team >= 0 else 1
-	if absf(location.z) > FIELD_HALF_LENGTH:
+	if MatchRules.beyond_goal_line(location):
 		var end_attack_team := 0 if signf(location.z) == float(attack_sign) else 1
 		if last_touch_team == end_attack_team:
 			restart_kind = "goal_kick"
@@ -1429,6 +1437,8 @@ func _try_goalkeeper_save(goal_side: int, scoring_team: int) -> bool:
 	ball.linear_velocity = away_from_goal * maxf(8.0, incoming_speed * 0.5) + Vector3.UP * 3.2
 	ball.angular_velocity = Vector3(4.0, 5.0, -3.0)
 	_set_holder(null)
+	last_touch_team = defending_team
+	last_touch_player = keeper
 	_set_message("Keeper · Parried wide")
 	if defending_team == 0:
 		match_rating = minf(10.0, match_rating + 0.05)
