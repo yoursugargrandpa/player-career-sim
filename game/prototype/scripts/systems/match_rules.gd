@@ -1,17 +1,33 @@
 extends RefCounted
 
 const Tuning = preload("res://scripts/match_tuning.gd")
+const END_LIMIT := Tuning.FIELD_HALF_LENGTH + Tuning.BALL_RADIUS
+const SIDE_LIMIT := Tuning.FIELD_HALF_WIDTH + Tuning.BALL_RADIUS
 
 static func beyond_goal_line(ball_position: Vector3) -> bool:
-	return absf(ball_position.z) > Tuning.FIELD_HALF_LENGTH + Tuning.BALL_RADIUS
+	return absf(ball_position.z) > END_LIMIT
+
+# Call only after is_out(finish). Each axis is monotonic along this segment.
+static func first_exit(start: Vector3, finish: Vector3) -> Dictionary:
+	var motion := finish - start
+	var side_time := INF
+	var end_time := INF
+	if absf(finish.x) > SIDE_LIMIT:
+		side_time = (signf(finish.x) * SIDE_LIMIT - start.x) / motion.x if absf(start.x) <= SIDE_LIMIT else 0.0
+	if beyond_goal_line(finish):
+		end_time = (signf(finish.z) * END_LIMIT - start.z) / motion.z if not beyond_goal_line(start) else 0.0
+	return {"end_line": end_time <= side_time, "point": start.lerp(finish, minf(end_time, side_time))}
+
+static func inside_goal_mouth(point: Vector3) -> bool:
+	return absf(point.x) <= Tuning.GOAL_WIDTH * 0.5 - Tuning.BALL_RADIUS and point.y <= Tuning.GOAL_HEIGHT - Tuning.BALL_RADIUS
 
 static func is_goal(ball_position: Vector3) -> int:
-	if absf(ball_position.x) > Tuning.GOAL_WIDTH * 0.5 - Tuning.BALL_RADIUS or ball_position.y > Tuning.GOAL_HEIGHT - Tuning.BALL_RADIUS:
+	if not inside_goal_mouth(ball_position):
 		return 0
 	return int(signf(ball_position.z)) if beyond_goal_line(ball_position) else 0
 
 static func is_out(ball_position: Vector3) -> bool:
-	return absf(ball_position.x) > Tuning.FIELD_HALF_WIDTH + Tuning.BALL_RADIUS or beyond_goal_line(ball_position)
+	return absf(ball_position.x) > SIDE_LIMIT or beyond_goal_line(ball_position)
 
 static func offside_threshold(team: int, attack_sign: int, ball_position: Vector3, defenders: Array) -> float:
 	var direction := float(attack_sign if team == 0 else -attack_sign)

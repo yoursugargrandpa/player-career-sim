@@ -21,6 +21,7 @@ var team_players: Array = [[], []]
 var ai_physics_frame := 0
 var human_player: CharacterBody3D
 var ball: RigidBody3D
+var ball_step_start := Vector3.ZERO
 var holder: CharacterBody3D
 var broadcast_camera: Camera3D
 var follow_camera: Camera3D
@@ -146,9 +147,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_dribble_ball(delta)
 	BallPhysics.apply_forces(ball)
-	var approaching := MatchRules.is_goal(ball.global_position + ball.linear_velocity * delta)
-	if approaching != 0 and ball.linear_velocity.z * approaching > 0.0:
-		_try_goalkeeper_save(approaching, 0 if approaching == attack_sign else 1)
+	var predicted := ball.global_position + ball.linear_velocity * delta
+	if MatchRules.beyond_goal_line(predicted) and not MatchRules.is_out(ball.global_position):
+		var crossing := MatchRules.first_exit(ball.global_position, predicted)
+		if crossing.end_line and MatchRules.inside_goal_mouth(crossing.point):
+			var approaching := int(signf(predicted.z))
+			_try_goalkeeper_save(approaching, 0 if approaching == attack_sign else 1)
+	ball_step_start = ball.global_position
 	_advance_dribble_move(delta)
 
 func _input(event: InputEvent) -> void:
@@ -851,6 +856,7 @@ func _perform_restart() -> void:
 		ball.global_position = restart_position
 		_set_holder(kicker)
 	ball.sleeping = false
+	ball_step_start = ball.global_position
 	penalty_live = restart_type == "penalty"
 	if penalty_live:
 		var goal_sign := -_team_attack_sign(restart_team)
@@ -1217,6 +1223,7 @@ func _release_ball(velocity: Vector3, kicker: CharacterBody3D = null) -> void:
 		var body_forward := kicker.global_transform.basis.z * -1.0
 		ball.global_position = kicker.global_position + body_forward * 0.72 + Vector3.UP * 0.18
 		ball.linear_velocity = velocity + Vector3(kicker.velocity.x, 0.0, kicker.velocity.z) * 0.18
+	ball_step_start = ball.global_position
 
 func _set_holder(new_holder) -> void:
 	if new_holder != human_player:
@@ -1375,18 +1382,17 @@ func _try_pass_interception() -> bool:
 	return false
 
 func _check_goal_or_out() -> void:
-	var goal_side := MatchRules.is_goal(ball.global_position)
-	if goal_side != 0:
-		var scoring_team := 0 if goal_side == attack_sign else 1
-		_register_goal(scoring_team)
-		return
 	if not MatchRules.is_out(ball.global_position):
 		return
-	var location := ball.global_position
+	var crossing := MatchRules.first_exit(ball_step_start, ball.global_position)
+	var location: Vector3 = crossing.point
+	if crossing.end_line and MatchRules.inside_goal_mouth(location):
+		_register_goal(0 if signf(location.z) == attack_sign else 1)
+		return
 	location.y = BALL_RADIUS + 0.02
 	var restart_kind := "throw_in"
 	var team := 1 - last_touch_team if last_touch_team >= 0 else 1
-	if MatchRules.beyond_goal_line(location):
+	if crossing.end_line:
 		var end_attack_team := 0 if signf(location.z) == float(attack_sign) else 1
 		if last_touch_team == end_attack_team:
 			restart_kind = "goal_kick"

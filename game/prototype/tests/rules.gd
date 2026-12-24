@@ -24,6 +24,26 @@ func run() -> void:
 		check(Rules.is_goal(across) == direction and Rules.is_out(across), "Whole ball crossed")
 		check(Rules.is_goal(across + Vector3.UP * 2) == 0, "Over the bar")
 		check(not Rules.is_out(Vector3(direction * (side - 0.001), 1, 0)), "Touchline still covered")
+		# Both endpoints finish outside both lines. The first exit differs.
+		for side_first in [true, false]:
+			scene._start_match()
+			scene.attack_sign = direction
+			var dx := 0.05 if side_first else 0.3
+			var dz := 0.3 if side_first else 0.05
+			scene.ball_step_start = Vector3(side - dx, 1, (end - dz) * direction)
+			scene.ball.global_position = Vector3(side + 0.2, 1, (end + 0.2) * direction)
+			scene._physics_process(1.0 / 60)
+			check(scene.restart_type == ("throw_in" if side_first else "goal_kick"), scene.restart_type)
+		# A shot may pass inside the post but finish the step outside it, or vice versa.
+		for outward in [true, false]:
+			scene._start_match()
+			scene.attack_sign = direction
+			var dx := 0.2 if outward else -0.2
+			var post := Tuning.GOAL_WIDTH / 2 - Tuning.BALL_RADIUS
+			scene.ball_step_start = Vector3(post - dx, 1, (end - 0.1) * direction)
+			scene.ball.global_position = Vector3(post + dx, 1, (end + 0.3) * direction)
+			scene._physics_process(1.0 / 60)
+			check(scene.home_score == int(outward), "Goal judged at endpoint instead of crossing")
 		scene._start_match()
 		scene.attack_sign = direction
 		scene.ball.global_position = Vector3(side + 0.001, 1, on_line.z)
