@@ -259,9 +259,15 @@ func _build_pending_event(state: Dictionary) -> void:
 	match str(event.type):
 		"transfer_offer":
 			var offer_label := "轉會邀請" if not bool(event.get("negotiated", false)) else "談判後條件"
-			_add_label_to(row, "%s：%s  ·  週薪 €%d" % [offer_label, event.club_name, event.wage], 17, Color("#e5c77b"))
-			if not bool(event.get("negotiated", false)):
-				_add_button_to(row, "談判薪資", func(): CareerBridge.resolve_event("negotiate"); _refresh())
+			var terms := CareerEngine.transfer_terms(event)
+			_add_label_to(row, "%s  ·  %s  ·  %d 年  ·  週薪 €%d（現薪 €%d）" % [offer_label, event.club_name, event.years, event.wage, state.finances.weekly_gross_wage_eur], 17, Color("#e5c77b"))
+			_add_label("實領簽約金 €%d  ·  已扣經紀費 €%d  ·  剩餘 %d 次還價" % [terms.net_bonus, terms.agent_fee, terms.rounds], 15, Color("#c4d0cc"))
+			row = HBoxContainer.new()
+			page.add_child(row)
+			if terms.rounds > 0 and terms.next_wage > event.wage:
+				_add_button_to(row, "週薪提高至 €%d" % terms.next_wage, func(): CareerBridge.resolve_event("negotiate"); _refresh())
+			if terms.rounds > 0 and terms.bonus_raise > 0:
+				_add_button_to(row, "簽約金增加 €%d（扣費前）" % terms.bonus_raise, func(): CareerBridge.resolve_event("bonus"); _refresh())
 			_add_button_to(row, "接受轉會", func(): CareerBridge.resolve_event("accept"); _refresh())
 			_add_button_to(row, "婉拒", func(): CareerBridge.resolve_event("decline"); _refresh())
 		"international_callup":

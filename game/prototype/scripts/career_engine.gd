@@ -276,6 +276,7 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 	for key in ["head_to_head", "pending_fixture", "pending_event", "standings", "career_stats"]:
 		if not state.has(key): state[key] = {}
 	if not state.has("history"): state["history"] = []
+	if not state.has("transfer_log"): state["transfer_log"] = []
 	if not state.has("scorers"): state["scorers"] = {}
 	if not state.has("youth_head_to_head"): state["youth_head_to_head"] = {}
 	if not state.has("fixtures"): state["fixtures"] = []
@@ -362,6 +363,7 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 		if int(state.get("cup_round", 0)) == 0 and int(state.get("season_day", 0)) < CUP_DAYS[0]:
 			state["cup_teams"] = _cup_team_order(league_teams)
 	if str(state["pending_event"].get("type", "")) == "transfer_offer":
+		_prepare_transfer(state.finances, state.pending_event)
 		for saved_club in saved_clubs:
 			if str(saved_club.id) == str(state["pending_event"].get("club_id", "")):
 				state["pending_event"]["club_name"] = str(saved_club.name)
@@ -842,6 +844,7 @@ static func _process_calendar_events(state: Dictionary) -> void:
 			if not candidate_clubs.is_empty():
 				var target_club: Dictionary = candidate_clubs[rng.randi_range(0, candidate_clubs.size() - 1)]
 				state["pending_event"] = {"type": "transfer_offer", "club_id": target_club.id, "club_name": target_club.name, "wage": 1200 + int(state["player"]["age"]) * 100, "date": date_label(state)}
+				_prepare_transfer(state.finances, state.pending_event)
 				state["seed"] = rng.state
 				return
 	if day % 56 == 40 and day > 40 and float(state["player"]["coach_trust"]) > 55.0:
@@ -849,6 +852,33 @@ static func _process_calendar_events(state: Dictionary) -> void:
 		return
 	if day % 28 == 13 and float(state["player"]["morale"]) < 55.0:
 		state["pending_event"] = {"type": "media", "headline": "Young prospect questioned after recent form", "date": date_label(state)}
+
+const COUNTER_COST := 20
+
+static func _prepare_transfer(finances: Dictionary, offer: Dictionary) -> void:
+	if offer.has("base_wage"):
+		return
+	var level := clampi(int(finances.agent_level), 0, 3)
+	var base := int(offer.wage)
+	var patience := int(offer.get("club_patience", 50)) + int([-15, 0, 10, -10][level])
+	patience += roundi((float(offer.get("board_satisfaction", 50)) - 50.0) / 5.0)
+	offer.base_wage = base
+	offer.patience = 0 if offer.get("negotiated", false) else maxi(0, patience)
+	offer.ceiling = roundi(base * 1.2 * (1.18 if level == 3 else 1.0))
+	offer.commission = [0, 5, 9, 15][level]
+	offer.signing_bonus = 0 if level == 0 else base * 2
+	offer.years = 3
+
+static func transfer_terms(offer: Dictionary) -> Dictionary:
+	var bonus := int(offer.signing_bonus)
+	var fee := roundi(bonus * float(offer.commission) / 100.0)
+	return {
+		"net_bonus": bonus - fee,
+		"agent_fee": fee,
+		"next_wage": mini(int(offer.ceiling), int(offer.wage) + roundi((float(offer.ceiling) - float(offer.base_wage)) / 2.0)),
+		"bonus_raise": int(offer.base_wage) * 6 if bonus > 0 else 0,
+		"rounds": floori(float(offer.patience) / COUNTER_COST)
+	}
 
 static func resolve_event(state: Dictionary, choice: String) -> void:
 	var event: Dictionary = state["pending_event"]
@@ -862,16 +892,30 @@ static func resolve_event(state: Dictionary, choice: String) -> void:
 	var player: Dictionary = state["player"]
 	match str(event.type):
 		"transfer_offer":
+			_prepare_transfer(state.finances, event)
+			var terms := transfer_terms(event)
 			if choice == "accept":
 				var old_club := str(player.club_id)
 				player.club_id = str(event.club_id)
 				player.youth_team_id = str(event.club_id) + "-u19"
 				player.coach_trust = 40.0
+				player.contract_years = int(event.years)
+				state.finances.balance_eur = int(state.finances.balance_eur) + int(terms.net_bonus)
+				if terms.net_bonus > 0:
+					_append_finance_entry(state.finances, {"date": date_label(state), "type": "signing_bonus", "amount_eur": terms.net_bonus, "agent_fee_eur": terms.agent_fee})
 				state["finances"]["weekly_gross_wage_eur"] = maxi(0, int(event.wage))
-				state["transfer_log"].append({"date": date_label(state), "from": old_club, "to": str(event.club_id), "fee": 250000, "wage": int(event.wage)})
+				state["transfer_log"].append({"date": date_label(state), "from": old_club, "to": str(event.club_id), "fee": 250000, "wage": int(event.wage), "years": event.years, "net_bonus": terms.net_bonus, "agent_fee": terms.agent_fee})
 				state["history"].append({"date": date_label(state), "event": "transfer", "club": str(event.club_name)})
-			elif choice == "negotiate":
-				event["wage"] = roundi(float(event.wage) * 1.2)
+			elif choice in ["negotiate", "bonus"]:
+				if terms.rounds <= 0:
+					return
+				if choice == "negotiate" and terms.next_wage > event.wage:
+					event.wage = terms.next_wage
+				elif choice == "bonus" and terms.bonus_raise > 0:
+					event.signing_bonus = int(event.signing_bonus) + int(terms.bonus_raise)
+				else:
+					return
+				event.patience = int(event.patience) - COUNTER_COST
 				event["negotiated"] = true
 				event["date"] = date_label(state)
 				state["pending_event"] = event
