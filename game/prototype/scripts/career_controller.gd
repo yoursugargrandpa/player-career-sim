@@ -13,7 +13,6 @@ var hair_color_picker: OptionButton
 var hair_style_picker: OptionButton
 
 func _ready() -> void:
-	CareerBridge.load_career()
 	_build()
 
 func _build() -> void:
@@ -40,7 +39,15 @@ func _build() -> void:
 func _refresh() -> void:
 	for child in page.get_children():
 		child.queue_free()
+	if not CareerBridge.save_notice.is_empty():
+		_add_label(CareerBridge.save_notice, 16, Color("#ffab91") if CareerBridge.save_failed else Color("#e5c77b"))
 	if not CareerBridge.has_career():
+		if CareerBridge.save_failed:
+			_add_button("重試讀取", func():
+				CareerBridge.load_career()
+				_refresh()
+			)
+			return
 		_build_new_career()
 		return
 	_build_dashboard()
@@ -92,10 +99,6 @@ func _build_new_career() -> void:
 		CareerBridge.new_career(name_input.text, profile)
 		_refresh()
 	)
-	if FileAccess.file_exists("user://career_save.json"):
-		_add_button("讀取存檔", func():
-			if CareerBridge.load_career(): _refresh()
-		)
 
 func _build_dashboard() -> void:
 	var state: Dictionary = CareerBridge.state
@@ -198,8 +201,10 @@ func _build_dashboard() -> void:
 		_refresh()
 	)
 	_add_button_to(actions, "儲存生涯", func():
-		CareerBridge.save_career()
-		_add_label("已儲存到本機 user://career_save.json", 14, Color("#9fd6ad"))
+		var saved := CareerBridge.save_career()
+		_refresh()
+		if saved:
+			_add_label("已儲存到本機 user://career_save.json", 14, Color("#9fd6ad"))
 	)
 	_add_label("背景賽事以原型攻／中／防估值與 Poisson 進球模型模擬；聯賽名單依來源快照，青年賽制與賽程為簡化原型。", 13, Color("#92a6a8"))
 

@@ -9,6 +9,11 @@ var state: Dictionary = {}
 var active_fixture: Dictionary = {}
 var active_match := false
 var match_result_recorded := false
+var save_path := SAVE_PATH
+var save_notice := ""
+var save_failed := false
+var _primary_valid := false
+var _write_blocked := false
 
 func _ready() -> void:
 	load_career()
@@ -23,30 +28,87 @@ func new_career(player_name: String, profile: Dictionary = {}) -> void:
 	match_result_recorded = false
 	save_career()
 
-func load_career() -> bool:
-	if not FileAccess.file_exists(SAVE_PATH):
-		state = {}
-		return false
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+func _read_snapshot(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		state = {}
-		return false
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if not parsed is Dictionary or int(parsed.get("schema_version", 0)) not in [1, 2, 3, 4, 5, 6, 7]:
-		state = {}
-		return false
-	state = CareerEngine._normalise_loaded_state(parsed)
-	return true
+		return {}
+	var json := JSON.new()
+	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+		return {}
+	var data: Dictionary = json.data
+	var version: Variant = data.get("schema_version")
+	if not (version is float or version is int):
+		return {}
+	if version != int(version) or int(version) not in [1, 2, 3, 4, 5, 6, 7]:
+		_write_blocked = true
+		return {}
+	if not data.get("player") is Dictionary or not data.player.get("attributes") is Dictionary:
+		return {}
+	if not data.player.has_all(["name", "age", "club_id"]) or not data.has_all(["season", "day", "season_day"]):
+		return {}
+	for key in ["league_teams", "standings", "finances", "career_stats", "pending_fixture", "pending_event"]:
+		if data.has(key) and not data[key] is Dictionary:
+			return {}
+	for key in ["clubs", "fixtures", "youth_fixtures", "history"]:
+		if data.has(key) and not data[key] is Array:
+			return {}
+	return data
+
+func load_career() -> bool:
+	_primary_valid = false
+	_write_blocked = false
+	save_notice = ""
+	save_failed = false
+	for path in [save_path, save_path + ".bak"]:
+		if not FileAccess.file_exists(path):
+			continue
+		var snapshot := _read_snapshot(path)
+		if _write_blocked:
+			save_notice = "存檔版本不相容，已停止寫入以保留原檔。"
+			save_failed = true
+			return false
+		if snapshot.is_empty():
+			continue
+		state = CareerEngine._normalise_loaded_state(snapshot)
+		_primary_valid = path == save_path
+		if not _primary_valid:
+			save_notice = "已從上次成功儲存的備份恢復，請確認生涯進度。"
+		return true
+	if FileAccess.file_exists(save_path) or FileAccess.file_exists(save_path + ".bak"):
+		_write_blocked = true
+		save_failed = true
+		save_notice = "無法讀取生涯，已保留原檔。請檢查存檔後重試。"
+	return false
 
 func save_career() -> bool:
-	if state.is_empty():
+	if state.is_empty() or _write_blocked:
 		return false
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	save_failed = true
+	save_notice = "儲存失敗，最新進度仍在記憶體中。請檢查磁碟空間和寫入權限後重試。"
+	var pending := save_path + ".tmp"
+	var backup := save_path + ".bak"
+	var file := FileAccess.open(pending, FileAccess.WRITE)
 	if file == null:
-		push_warning("Career save could not be opened: " + str(FileAccess.get_open_error()))
 		return false
 	file.store_string(JSON.stringify(state, "\t"))
 	file.flush()
+	var error := file.get_error()
+	file.close()
+	if error != OK or _read_snapshot(pending).is_empty():
+		return false
+	# Never rotate a damaged primary over a known good recovery copy.
+	if _primary_valid and FileAccess.file_exists(save_path):
+		if _read_snapshot(save_path).is_empty():
+			save_notice = "目前存檔已變更且無法讀取，已保留原檔和備份。"
+			return false
+		if DirAccess.rename_absolute(save_path, backup) != OK:
+			return false
+		_primary_valid = false
+	if DirAccess.rename_absolute(pending, save_path) != OK:
+		return false
+	_primary_valid = true
+	save_failed = false
+	save_notice = ""
 	return true
 
 func advance_to_event() -> int:
