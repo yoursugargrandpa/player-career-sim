@@ -143,6 +143,7 @@ static func create_career(player_name: String, profile: Dictionary = {}) -> Dict
 		"scorers": {},
 		"history": [],
 		"transfer_log": [],
+		"loan": {},
 		"seed": 734921
 	}
 	for league_id in [0, 1]:
@@ -277,6 +278,7 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 		if not state.has(key): state[key] = {}
 	if not state.has("history"): state["history"] = []
 	if not state.has("transfer_log"): state["transfer_log"] = []
+	if not state.has("loan"): state["loan"] = {}
 	if not state.has("scorers"): state["scorers"] = {}
 	if not state.has("youth_head_to_head"): state["youth_head_to_head"] = {}
 	if not state.has("fixtures"): state["fixtures"] = []
@@ -857,7 +859,7 @@ static func _process_calendar_events(state: Dictionary) -> void:
 			career_event["date"] = date_label(state)
 			state["pending_event"] = career_event
 			return
-	if day in [150, 180] and int(state["player"]["dynamic_potential"]) >= 78 and state["pending_fixture"].is_empty():
+	if day in [150, 180] and state.loan.is_empty() and int(state["player"]["dynamic_potential"]) >= 78 and state["pending_fixture"].is_empty():
 		var rng := _rng(state)
 		if rng.randf() < 0.28:
 			var candidate_clubs: Array = []
@@ -921,6 +923,16 @@ static func transfer_terms(offer: Dictionary) -> Dictionary:
 		"rounds": floori(float(offer.patience) / COUNTER_COST)
 	}
 
+static func can_take_loan(state: Dictionary) -> bool:
+	var event: Dictionary = state.pending_event
+	return event.get("type") == "transfer_offer" and state.loan.is_empty() and state.pending_fixture.is_empty() \
+		and int(state.player.contract_years) > 0 and str(event.club_id) != str(state.player.club_id)
+
+static func _change_club(player: Dictionary, club_id: String, trust: float) -> void:
+	player.club_id = club_id
+	player.youth_team_id = club_id + "-u19"
+	player.coach_trust = trust
+
 static func resolve_event(state: Dictionary, choice: String) -> void:
 	var event: Dictionary = state["pending_event"]
 	if event.is_empty():
@@ -933,6 +945,14 @@ static func resolve_event(state: Dictionary, choice: String) -> void:
 	var player: Dictionary = state["player"]
 	match str(event.type):
 		"transfer_offer", "contract_expiry":
+			if choice == "loan":
+				if not can_take_loan(state):
+					return
+				state.loan = {"parent_id": player.club_id, "parent_trust": player.coach_trust, "start_day": state.day}
+				_change_club(player, str(event.club_id), 40.0)
+				state.history.append({"date": date_label(state), "event": "loan_start", "from": state.loan.parent_id, "to": player.club_id})
+				state.pending_event = {}
+				return
 			var expired := str(event.type) == "contract_expiry"
 			var renewing := expired and bool(event.renewal)
 			if expired and choice == "compare" and event.has("alternative"):
@@ -954,9 +974,7 @@ static func resolve_event(state: Dictionary, choice: String) -> void:
 			if choice in ["accept", "short"]:
 				var old_club := str(player.club_id)
 				if not renewing:
-					player.club_id = str(event.club_id)
-					player.youth_team_id = str(event.club_id) + "-u19"
-					player.coach_trust = 40.0
+					_change_club(player, str(event.club_id), 40.0)
 				player.contract_years = int(event.years)
 				state.finances.balance_eur = int(state.finances.balance_eur) + int(terms.net_bonus)
 				if terms.net_bonus > 0:
@@ -1309,6 +1327,11 @@ static func _finish_season(state: Dictionary) -> void:
 			state["league_teams"]["1"].append(relegated)
 			_club_by_id(state, promoted).league = 0
 			_club_by_id(state, relegated).league = 1
+	# Award honours to the playing club, then negotiate with the parent club.
+	if not state.loan.is_empty():
+		state.history.append({"date": date_label(state), "event": "loan_return", "from": state.player.club_id, "to": state.loan.parent_id})
+		_change_club(state.player, str(state.loan.parent_id), float(state.loan.parent_trust))
+		state.loan = {}
 	state["season"] = int(state["season"]) + 1
 	state["season_day"] = 0
 	state["event_state"]["season_counts"] = {}

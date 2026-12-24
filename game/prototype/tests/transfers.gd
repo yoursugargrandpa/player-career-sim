@@ -67,6 +67,7 @@ func run() -> void:
 	check(state.finances.agent_level == 1 and state.finances.sponsor_weekly_eur == 220, "Expiry changed signed deal")
 	check(state.finances.balance_eur == 0, "Unexpected automatic renewal")
 	check_expiry()
+	check_loan()
 	print("Transfer tests finished, failed = ", failed)
 	quit(1 if failed else 0)
 
@@ -104,3 +105,25 @@ func check_expiry() -> void:
 	state.player.contract_years = 0
 	state = Career._normalise_loaded_state(JSON.parse_string(JSON.stringify(state)))
 	check(state.pending_event.get("type") == "contract_expiry", "Expired save not recovered")
+
+func check_loan() -> void:
+	var state := Career.create_career("Loan")
+	var parent: String = state.player.club_id
+	var host: Dictionary = state.clubs[1]
+	state.player.coach_trust = 68
+	state.player.contract_years = 1
+	state.pending_event = {"type": "transfer_offer", "club_id": host.id, "club_name": host.name, "wage": 3500}
+	state.pending_fixture = {"home": parent}
+	Career.resolve_event(state, "loan")
+	check(state.loan.is_empty() and not state.pending_event.is_empty(), "Loan during fixture")
+	state.pending_fixture = {}
+	Career.resolve_event(state, "loan")
+	state = Career._normalise_loaded_state(JSON.parse_string(JSON.stringify(state)))
+	check(state.player.club_id == host.id and state.player.youth_team_id == host.id + "-u19", "Wrong host after reload")
+	check(state.finances.weekly_gross_wage_eur == 1600 and state.finances.balance_eur == 2500, "Loan changed pay")
+	check(state.transfer_log.is_empty() and state.player.coach_trust == 40, "Loan treated as transfer")
+	state.player.coach_trust = 90
+	Career._finish_season(state)
+	check(state.loan.is_empty() and state.player.club_id == parent and state.player.coach_trust == 68, "Failed to return")
+	check(state.pending_event.club_id == parent and state.pending_event.renewal, "Negotiated with host")
+	check(not Career.can_take_loan(state), "Expired contract offered loan")

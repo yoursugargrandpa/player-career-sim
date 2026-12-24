@@ -116,6 +116,8 @@ func _show_agent(state: Dictionary) -> void:
 	var level := clampi(int(finances.agent_level), 0, 3)
 	var name_zh: String = ["無經紀人", "在地經紀人", "專業經紀事務所", "超級經紀人"][level]
 	_add_label("%s  ·  聲望 %.1f  ·  球會合約尚餘 %d 年" % [name_zh, state.player.reputation, state.player.get("contract_years", 0)], 15, Color("#d6e2d1"))
+	if not state.loan.is_empty():
+		_add_label("租借中  ·  季末返回 %s  ·  沿用母隊薪資與合約年限" % _club_name(str(state.loan.parent_id)), 15, Color("#e5c77b"))
 	if level == 2:
 		_add_label("專業服務剩餘 %d 天，到期自動轉回在地經紀人，既有報價和贊助條款照舊。" % maxi(0, int(finances.agent_until_day) - int(state.day)), 14, Color("#92a6a8"))
 	elif level == 1:
@@ -298,6 +300,8 @@ func _build_pending_event(state: Dictionary) -> void:
 					_add_label("免轉會費，換隊後教練信任重設為 40。", 14, Color("#e5c77b"))
 			else:
 				_add_button_to(row, "婉拒", func(): CareerBridge.resolve_event("decline"); _refresh())
+				if CareerEngine.can_take_loan(state):
+					_add_button("改為租借至季末  ·  維持原週薪 €%d，不領簽約金" % state.finances.weekly_gross_wage_eur, func(): CareerBridge.resolve_event("loan"); _refresh())
 		"international_callup":
 			_add_label_to(row, "國家隊徵召：%s" % event.team, 17, Color("#e5c77b"))
 			_add_button_to(row, "接受徵召", func(): CareerBridge.resolve_event("accept"); _refresh())

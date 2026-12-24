@@ -15,6 +15,12 @@ func run() -> void:
 func simulate(country: String) -> bool:
 	var state := Career.create_career("Two Seasons", {"starting_country": country})
 	var first_season: int = state.season
+	var parent: String = state.player.club_id
+	var host: Dictionary = state.clubs[1]
+	state.pending_event = {"type": "transfer_offer", "club_id": host.id, "club_name": host.name, "wage": 3000}
+	Career.resolve_event(state, "loan")
+	if state.player.club_id != host.id:
+		return false
 	var games := 0
 	var renewals := 0
 	var next_reload := 60
@@ -48,5 +54,7 @@ func simulate(country: String) -> bool:
 	for item in state.history:
 		if item.get("event") == "cup_winner":
 			titles += 1
+	if not state.loan.is_empty() or state.player.club_id != parent:
+		return false
 	print(country, " day ", state.day, " games ", games, " appearances ", state.career_stats.appearances, " contracts ", renewals, " missed ", missed, " cup winners ", titles)
 	return int(state.season) == first_season + 2 and games > 0 and games == state.career_stats.appearances and renewals == 8 and missed == 0 and titles == 2 and state.scorers.is_empty()
