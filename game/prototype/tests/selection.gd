@@ -45,6 +45,15 @@ func run() -> void:
 	star.player.fitness = 100
 	star.player.sharpness = 100
 	check(Career.selection_forecast(star, fixture).role == "starter", "High trust starter")
+	var position_club: Dictionary = Career._club_by_id(star, str(star.player.club_id))
+	var forward_strength: float = Career.selection_forecast(star, fixture).position_strength
+	check(forward_strength == position_club.attack, "Wrong forward baseline")
+	star.player.position = "Midfielder"
+	check(Career.selection_forecast(star, fixture).position_strength == position_club.midfield, "Wrong midfield baseline")
+	star.player.position = "Defender"
+	check(Career.selection_forecast(star, fixture).position_strength == position_club.defense, "Wrong defensive baseline")
+	star.player.position = "Goalkeeper"
+	check(Career.selection_forecast(star, fixture).position_strength == position_club.defense, "Wrong goalkeeper baseline")
 	var trusted_score: float = Career.selection_forecast(star, fixture).score
 	star.player.coach_trust = 10
 	check(Career.selection_forecast(star, fixture).score < trusted_score, "Trust ignored")

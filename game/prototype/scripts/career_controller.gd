@@ -325,7 +325,7 @@ func _build_fixture_actions(state: Dictionary) -> void:
 	if is_pending:
 		var selection := CareerEngine.selection_forecast(state, fixture)
 		var role_text: String = {"starter": "預計先發", "substitute": "預計替補", "unused": "預計未入選", "injured": "傷停中", "ineligible": "不符合本賽事年齡"}[selection.role]
-		_add_label("教練評估：%s  ·  信任 %.0f  ·  預計出場 %d 分鐘" % [role_text, state.player.coach_trust, selection.minutes], 15, Color("#e5c77b"))
+		_add_label("教練評估：%s  ·  信任 %.0f  ·  同位置能力基準 %.0f  ·  預計出場 %d 分鐘" % [role_text, state.player.coach_trust, selection.get("position_strength", 0), selection.minutes], 15, Color("#e5c77b"))
 		if int(state.player.injury_days) <= 0:
 			_add_button_to(actions, "親自上場", func(): _enter_match())
 		else:

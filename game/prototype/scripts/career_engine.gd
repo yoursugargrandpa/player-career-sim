@@ -1040,7 +1040,8 @@ static func selection_forecast(state: Dictionary, fixture: Dictionary) -> Dictio
 	if str(fixture.get("competition", "")) == "youth_league" and int(state.player.age) >= 19:
 		return {"role": "ineligible", "minutes": 0, "score": -INF}
 	var club := _club_by_id(state, str(state.player.club_id))
-	var strength := (float(club.attack) + float(club.midfield) + float(club.defense)) / 3.0
+	var position := str(state.player.position)
+	var strength: float = float(club.attack) if position == "Forward" else (float(club.midfield) if position == "Midfielder" else float(club.defense))
 	if str(fixture.get("competition", "")) == "youth_league":
 		strength -= 8.0
 	var trust: float = float(state.player.coach_trust)
@@ -1054,7 +1055,7 @@ static func selection_forecast(state: Dictionary, fixture: Dictionary) -> Dictio
 		score += 3.0
 	var role := "starter" if score >= 3.5 else ("substitute" if score >= -4.0 else "unused")
 	var minutes := clampi(roundi(75.0 + score * 2.0), 60, 90) if role == "starter" else (clampi(roundi(22.0 + score * 1.5), 10, 35) if role == "substitute" else 0)
-	return {"role": role, "minutes": minutes, "score": snappedf(score, 0.1), "squad_strength": snappedf(strength, 0.1)}
+	return {"role": role, "minutes": minutes, "score": snappedf(score, 0.1), "position_strength": snappedf(strength, 0.1)}
 
 static func apply_manager_simulation(state: Dictionary, fixture: Dictionary, home_goals: int, away_goals: int, scorer_lines: Dictionary) -> Dictionary:
 	var selection := selection_forecast(state, fixture)
@@ -1065,7 +1066,7 @@ static func apply_manager_simulation(state: Dictionary, fixture: Dictionary, hom
 	var minutes := int(selection.minutes)
 	var rating := 6.0
 	if minutes > 0:
-		rating = clampf(6.1 + clampf(float(goals_for - goals_against), -3.0, 3.0) * 0.18 + (float(state.player.coach_trust) - 50.0) * 0.006 + (float(player_overall(state)) - float(selection.squad_strength)) * 0.018, 4.0, 9.0)
+		rating = clampf(6.1 + clampf(float(goals_for - goals_against), -3.0, 3.0) * 0.18 + (float(state.player.coach_trust) - 50.0) * 0.006 + (float(player_overall(state)) - float(selection.position_strength)) * 0.018, 4.0, 9.0)
 	apply_player_match(state, fixture, goals_for, goals_against, rating, minutes, {"goals": 0, "assists": 0, "background_scorers": scorer_lines, "selection_role": str(selection.role)})
 	return selection
 
