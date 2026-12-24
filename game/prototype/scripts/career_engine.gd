@@ -423,6 +423,7 @@ static func _default_finances() -> Dictionary:
 		"professional_team_weekly_eur": 0,
 		"living_cost_weekly_eur": 300,
 		"agent_level": 1,
+		"agent_until_day": 0,
 		"last_net_wage_eur": 1040,
 		"last_weekly_expenses_eur": 300,
 		"ledger": []
@@ -456,6 +457,10 @@ static func advance_one_day(state: Dictionary) -> void:
 	if not state["pending_event"].is_empty() or not state["pending_fixture"].is_empty():
 		return
 	state["day"] = int(state["day"]) + 1
+	var finances: Dictionary = state.finances
+	if int(finances.agent_level) == 2 and int(finances.agent_until_day) > 0 and int(state.day) >= int(finances.agent_until_day):
+		finances.agent_level = 1
+		finances.agent_until_day = 0
 	state["season_day"] = int(state["season_day"]) + 1
 	var player: Dictionary = state["player"]
 	player["injury_days"] = maxi(0, int(player["injury_days"]) - 1)
@@ -491,6 +496,21 @@ static func advance_one_day(state: Dictionary) -> void:
 	_process_calendar_events(state)
 	if int(state["season_day"]) >= 365 and state["pending_fixture"].is_empty() and state["pending_event"].is_empty():
 		_finish_season(state)
+
+const AGENT_ANNUAL_FEE := 20000
+const AGENT_REPUTATION := 25
+
+static func hire_professional_agent(state: Dictionary) -> bool:
+	var finances: Dictionary = state.finances
+	if int(finances.agent_level) != 1 or float(state.player.reputation) < AGENT_REPUTATION:
+		return false
+	if int(finances.balance_eur) < AGENT_ANNUAL_FEE:
+		return false
+	finances.balance_eur = int(finances.balance_eur) - AGENT_ANNUAL_FEE
+	finances.agent_level = 2
+	finances.agent_until_day = int(state.day) + 365
+	_append_finance_entry(finances, {"date": date_label(state), "type": "agent_fee", "amount_eur": -AGENT_ANNUAL_FEE})
+	return true
 
 const SPONSORS := {
 	"local": {"title": "社區體育用品店", "reputation": 10, "weekly": 200, "target": 4, "bonus": 500, "weeks": 13},

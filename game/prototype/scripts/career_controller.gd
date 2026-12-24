@@ -111,6 +111,22 @@ func _show_forecast(title: String, forecast: Dictionary) -> void:
 		color = Color("#ffab91") if forecast.covered_weeks <= 4 else Color("#e5c77b")
 	_add_label(text, 14, color)
 
+func _show_agent(state: Dictionary) -> void:
+	var finances: Dictionary = state.finances
+	var level := clampi(int(finances.agent_level), 0, 3)
+	var name_zh: String = ["無經紀人", "在地經紀人", "專業經紀事務所", "超級經紀人"][level]
+	_add_label("%s  ·  聲望 %.1f  ·  球會合約尚餘 %d 年" % [name_zh, state.player.reputation, state.player.get("contract_years", 0)], 15, Color("#d6e2d1"))
+	if level == 2:
+		_add_label("專業服務剩餘 %d 天，到期自動轉回在地經紀人，既有報價和贊助條款照舊。" % maxi(0, int(finances.agent_until_day) - int(state.day)), 14, Color("#92a6a8"))
+	elif level == 1:
+		var fee := CareerEngine.AGENT_ANNUAL_FEE
+		_add_label("專業事務所  ·  新贊助報價提高 25%，抽成 12%  ·  轉會談判耐心 +10，簽約金抽成 9%", 14, Color("#c4d0cc"))
+		if state.player.reputation >= CareerEngine.AGENT_REPUTATION and finances.balance_eur >= fee:
+			_show_forecast("支付年費後", CareerEngine.weekly_forecast(finances, fee))
+			_add_button("聘用專業事務所 365 天（一次支付 €%d）" % fee, func(): CareerBridge.hire_professional_agent(); _refresh())
+		else:
+			_add_label("聘用條件  ·  聲望 %d  ·  年費 €%d" % [CareerEngine.AGENT_REPUTATION, fee], 13, Color("#92a6a8"))
+
 func _show_sponsors(state: Dictionary) -> void:
 	var contract: Dictionary = state.finances.sponsor_contract
 	if not contract.is_empty():
@@ -148,6 +164,7 @@ func _build_dashboard() -> void:
 	var forecast := CareerEngine.weekly_forecast(finances)
 	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, forecast.gross_wage_eur - forecast.tax_eur, forecast.sponsor_eur, forecast.expenses_eur, forecast.performance_bonus_eur], 15, Color("#9fd6ad"))
 	_show_forecast("現金預估", forecast)
+	_show_agent(state)
 	_show_sponsors(state)
 	var latest_weekly_settlement: Dictionary = {}
 	for finance_entry in finances.ledger:

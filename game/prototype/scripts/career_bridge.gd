@@ -130,6 +130,10 @@ func set_training_focus(focus: String) -> void:
 	state["player"]["training_focus"] = focus
 	save_career()
 
+func hire_professional_agent() -> void:
+	if has_career() and CareerEngine.hire_professional_agent(state):
+		save_career()
+
 func sign_sponsor(id: String) -> void:
 	if has_career() and CareerEngine.sign_sponsor(state, id):
 		save_career()

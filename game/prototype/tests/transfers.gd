@@ -49,5 +49,22 @@ func run() -> void:
 	check(state.player.contract_years == 3 and state.finances.weekly_gross_wage_eur == 3600, "Contract terms")
 	check(state.finances.balance_eur == 24340 and state.finances.ledger.size() == 1, "Duplicate payment")
 	check(state.transfer_log.size() == 1 and state.transfer_log[0].agent_fee == 2160, "Transfer history")
+	state.finances.agent_level = 1
+	check(not Career.hire_professional_agent(state), "Reputation gate")
+	state.player.reputation = 25
+	state.finances.balance_eur = 19999
+	check(not Career.hire_professional_agent(state), "Unaffordable agent")
+	state.finances.balance_eur = 20000
+	state.day = 40
+	check(Career.hire_professional_agent(state) and not Career.hire_professional_agent(state), "Duplicate hiring")
+	check(state.finances.balance_eur == 0 and state.finances.ledger.back().amount_eur == -20000, "Annual fee")
+	state = Career._normalise_loaded_state(JSON.parse_string(JSON.stringify(state)))
+	check(state.finances.agent_until_day == 405 and state.finances.agent_level == 2, "Agent reload")
+	state.day = 403
+	Career.advance_one_day(state)
+	check(Career.sign_sponsor(state, "local") and state.finances.sponsor_weekly_eur == 220, "Professional quote")
+	Career.advance_one_day(state)
+	check(state.finances.agent_level == 1 and state.finances.sponsor_weekly_eur == 220, "Expiry changed signed deal")
+	check(state.finances.balance_eur == 0, "Unexpected automatic renewal")
 	print("Transfer tests finished, failed = ", failed)
 	quit(1 if failed else 0)
