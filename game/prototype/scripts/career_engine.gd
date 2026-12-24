@@ -488,30 +488,43 @@ static func advance_one_day(state: Dictionary) -> void:
 	if int(state["season_day"]) >= 365 and state["pending_fixture"].is_empty() and state["pending_event"].is_empty():
 		_finish_season(state)
 
-static func _settle_weekly_finances(state: Dictionary) -> void:
-	var finances: Dictionary = state["finances"]
+static func weekly_forecast(finances: Dictionary, setup_cost: int = 0, added_weekly_cost: int = 0) -> Dictionary:
 	var gross_wage := maxi(0, int(finances["weekly_gross_wage_eur"]))
 	var tax := roundi(float(gross_wage) * clampf(float(finances["tax_rate"]), 0.0, 0.7))
 	var net_wage := gross_wage - tax
 	var sponsor := maxi(0, int(finances["sponsor_weekly_eur"]))
 	var bonus := maxi(0, int(finances["pending_performance_bonus_eur"]))
 	var expenses := maxi(0, int(finances["living_cost_weekly_eur"])) + maxi(0, int(finances["professional_team_weekly_eur"])) + maxi(0, int(finances["personal_coach_weekly_eur"]))
-	var total_income := net_wage + sponsor + bonus
-	var net_change := total_income - expenses
-	finances["balance_eur"] = int(finances["balance_eur"]) + net_change
-	finances["last_net_wage_eur"] = net_wage
-	finances["last_weekly_expenses_eur"] = expenses
-	finances["pending_performance_bonus_eur"] = 0
-	var entry := {
-		"date": date_label(state),
-		"type": "weekly_settlement",
-		"amount_eur": net_change,
+	expenses += added_weekly_cost
+	var recurring := net_wage + sponsor - expenses
+	var cash := int(finances.balance_eur) - setup_cost
+	var next_balance := cash + recurring + bonus
+	var weeks := -1
+	if cash < 0 or next_balance < 0:
+		weeks = 0
+	elif recurring < 0:
+		weeks = floori(float(cash + bonus) / -recurring)
+	return {
+		"recurring_eur": recurring,
+		"next_balance_eur": next_balance,
+		"covered_weeks": weeks,
+		"amount_eur": recurring + bonus,
 		"gross_wage_eur": gross_wage,
 		"tax_eur": tax,
 		"sponsor_eur": sponsor,
 		"performance_bonus_eur": bonus,
 		"expenses_eur": expenses
 	}
+
+static func _settle_weekly_finances(state: Dictionary) -> void:
+	var finances: Dictionary = state["finances"]
+	var entry := weekly_forecast(finances)
+	finances["balance_eur"] = entry.next_balance_eur
+	finances["last_net_wage_eur"] = entry.gross_wage_eur - entry.tax_eur
+	finances["last_weekly_expenses_eur"] = entry.expenses_eur
+	finances["pending_performance_bonus_eur"] = 0
+	entry["date"] = date_label(state)
+	entry["type"] = "weekly_settlement"
 	finances["ledger"].append(entry)
 	while finances["ledger"].size() > 16:
 		finances["ledger"].pop_front()

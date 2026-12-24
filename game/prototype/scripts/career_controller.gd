@@ -100,6 +100,17 @@ func _build_new_career() -> void:
 		_refresh()
 	)
 
+func _show_forecast(title: String, forecast: Dictionary) -> void:
+	var text := "%s  ·  固定週收支 €%+d  ·  下次結算後預計 €%d" % [title, forecast.recurring_eur, forecast.next_balance_eur]
+	var color := Color("#9fd6ad")
+	if forecast.covered_weeks == 0:
+		text += "  ·  目前或下次結算將出現現金缺口"
+		color = Color("#ffab91")
+	elif forecast.covered_weeks > 0:
+		text += "  ·  依目前收支可維持 %d 週" % forecast.covered_weeks
+		color = Color("#ffab91") if forecast.covered_weeks <= 4 else Color("#e5c77b")
+	_add_label(text, 14, color)
+
 func _build_dashboard() -> void:
 	var state: Dictionary = CareerBridge.state
 	var player: Dictionary = state.player
@@ -118,7 +129,9 @@ func _build_dashboard() -> void:
 	_add_label("生涯等級 %d  ·  XP %d  ·  可用能力點 %d  ·  動態潛力 %d" % [player.level, player.xp, player.skill_points, player.dynamic_potential], 15, Color("#e5c77b"))
 	_add_label("賽季 %d  ·  出場 %d  ·  進球 %d  ·  助攻 %d  ·  國家隊 %d 場  ·  一隊獎盃 %d  ·  U19 冠軍 %d" % [state.season, state.career_stats.appearances, state.career_stats.goals, state.career_stats.assists, state.career_stats.international_caps, state.career_stats.trophies, state.career_stats.get("youth_trophies", 0)], 15, Color("#d6e2d1"))
 	var finances: Dictionary = state.finances
-	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, finances.last_net_wage_eur, finances.sponsor_weekly_eur, finances.last_weekly_expenses_eur, finances.pending_performance_bonus_eur], 15, Color("#9fd6ad"))
+	var forecast := CareerEngine.weekly_forecast(finances)
+	_add_label("個人帳戶 €%d  ·  稅後週薪 €%d  ·  贊助 €%d／週  ·  週支出 €%d  ·  待領獎金 €%d" % [finances.balance_eur, forecast.gross_wage_eur - forecast.tax_eur, forecast.sponsor_eur, forecast.expenses_eur, forecast.performance_bonus_eur], 15, Color("#9fd6ad"))
+	_show_forecast("現金預估", forecast)
 	var latest_weekly_settlement: Dictionary = {}
 	for finance_entry in finances.ledger:
 		if str(finance_entry.get("type", "")) == "weekly_settlement":
@@ -148,6 +161,7 @@ func _build_dashboard() -> void:
 	if not physio.is_max_level:
 		_add_label("升至 Lv.%d：建置 €%d，之後每週 €%d" % [physio.level + 1, physio.next_setup_cost, physio.next_weekly_cost], 13, Color("#92a6a8"))
 		if int(finances.balance_eur) >= int(physio.next_setup_cost):
+			_show_forecast("理療升級後", CareerEngine.weekly_forecast(finances, physio.next_setup_cost, physio.next_weekly_cost - physio.weekly_cost))
 			_add_button("升級私人理療團隊", func(): CareerBridge.upgrade_physio(); _refresh())
 		else:
 			_add_label("目前現金不足以支付此級別建置費。", 13, Color("#e6a69e"))
@@ -156,6 +170,7 @@ func _build_dashboard() -> void:
 	if not personal_coach.is_max_level:
 		_add_label("升至 Lv.%d：之後每週 €%d%s" % [personal_coach.level + 1, personal_coach.next_weekly_cost, " · 需要聲望 %d" % personal_coach.required_reputation if personal_coach.required_reputation > 0 else ""], 13, Color("#92a6a8"))
 		if personal_coach.has_reputation:
+			_show_forecast("教練升級後", CareerEngine.weekly_forecast(finances, 0, personal_coach.next_weekly_cost - personal_coach.weekly_cost))
 			_add_button("聘請／升級私人教練", func(): CareerBridge.upgrade_personal_coach(); _refresh())
 		else:
 			_add_label("目前聲望 %.1f，尚未達到升級門檻。" % float(player.get("reputation", 0.0)), 13, Color("#e6a69e"))
