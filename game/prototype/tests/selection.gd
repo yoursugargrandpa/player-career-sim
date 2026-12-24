@@ -69,11 +69,22 @@ func run() -> void:
 	star.player.age = 19
 	check(Career.selection_forecast(star, youth).role == "ineligible", "Age group ignored")
 	star.player.age = 17
+	star.player.position = "Forward"
 	star.coach_style = "strict"
 	var strict_score: float = Career.selection_forecast(star, fixture).score
 	star.coach_style = "youth"
 	var youth_score: float = Career.selection_forecast(star, fixture).score
 	check(youth_score > strict_score, "Coach style did not affect prospects")
+	star.coach_style = "attacking"
+	var attacking_forward: float = Career.selection_forecast(star, fixture).score
+	star.coach_style = "strict"
+	var strict_forward: float = Career.selection_forecast(star, fixture).score
+	star.player.position = "Defender"
+	star.coach_style = "attacking"
+	var attacking_defender: float = Career.selection_forecast(star, fixture).score
+	star.coach_style = "strict"
+	var strict_defender: float = Career.selection_forecast(star, fixture).score
+	check(attacking_forward - strict_forward > attacking_defender - strict_defender, "Attacking selection did not favour forward positions")
 	regular.pending_fixture = fixture.duplicate(true)
 	var result := Career.simulate_fixture(regular, fixture)
 	var selection := Career.apply_manager_simulation(regular, fixture, result.home, result.away, result.scorers)

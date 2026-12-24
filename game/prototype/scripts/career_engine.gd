@@ -1049,13 +1049,16 @@ static func selection_forecast(state: Dictionary, fixture: Dictionary) -> Dictio
 	var sharpness: float = float(state.player.sharpness)
 	var score := (trust - 50.0) * 0.12 + (float(player_overall(state)) - strength) * 0.65
 	score += (fitness - 70.0) * 0.05 + (sharpness - 60.0) * 0.04
-	if str(state.get("coach_style", "strict")) == "strict" and trust < 50.0:
+	var coach_style := str(state.get("coach_style", "strict"))
+	if coach_style == "strict" and trust < 50.0:
 		score -= 2.0
-	if str(state.get("coach_style", "strict")) == "youth" and int(state.player.age) < 20:
+	elif coach_style == "attacking":
+		score += 1.5 if position == "Forward" else (0.75 if position == "Midfielder" else -0.5)
+	if coach_style == "youth" and int(state.player.age) < 20:
 		score += 3.0
 	var role := "starter" if score >= 3.5 else ("substitute" if score >= -4.0 else "unused")
 	var minutes := clampi(roundi(75.0 + score * 2.0), 60, 90) if role == "starter" else (clampi(roundi(22.0 + score * 1.5), 10, 35) if role == "substitute" else 0)
-	return {"role": role, "minutes": minutes, "score": snappedf(score, 0.1), "position_strength": snappedf(strength, 0.1)}
+	return {"role": role, "minutes": minutes, "score": snappedf(score, 0.1), "position_strength": snappedf(strength, 0.1), "coach_style": coach_style}
 
 static func apply_manager_simulation(state: Dictionary, fixture: Dictionary, home_goals: int, away_goals: int, scorer_lines: Dictionary) -> Dictionary:
 	var selection := selection_forecast(state, fixture)
