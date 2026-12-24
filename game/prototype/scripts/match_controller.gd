@@ -47,6 +47,15 @@ var skill_push := Vector3.ZERO
 var skill_time := 0.0
 var action_cooldown := 0.0
 var dribble_touch_timer := 0.0
+const FEINT_SECONDS := 0.083
+const CUT_SECONDS := 0.28
+var move_remaining := 0.0
+var move_direction := Vector3.ZERO
+var move_start := Vector3.ZERO
+var move_defender: CharacterBody3D
+var move_gap := 0.0
+var move_started_behind := false
+var move_exposure := 0.0
 var charge_key := KEY_NONE
 var charge_started_msec := 0
 var match_rating := 6.0
@@ -132,6 +141,7 @@ func _physics_process(delta: float) -> void:
 	_dribble_ball(delta)
 	BallPhysics.apply_forces(ball)
 	_check_goal_or_out()
+	_advance_dribble_move(delta)
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo:
@@ -480,6 +490,10 @@ func _update_human(delta: float) -> void:
 		direction = Vector3.ZERO
 	if skill_time > 0.0:
 		direction += skill_push
+	if move_remaining > 0.0:
+		direction = move_direction
+		if move_remaining > CUT_SECONDS:
+			direction = -move_direction * 0.5 if move_direction.x != 0.0 else Vector3.ZERO
 	var jockeying := Input.is_physical_key_pressed(KEY_V) and holder != human_player
 	var close_control := Input.is_physical_key_pressed(KEY_Q) and holder == human_player
 	var sprinting := Input.is_physical_key_pressed(KEY_SHIFT) and not jockeying
@@ -1049,20 +1063,46 @@ func _fake_shot() -> void:
 	action_cooldown = 0.55
 
 func _do_skill(side_input: float, forward_input: float) -> void:
-	if holder != human_player or action_cooldown > 0.0:
+	if holder != human_player or action_cooldown > 0.0 or human_recovery_time > 0.0 or move_remaining > 0.0:
 		return
-	var direction := _relative_direction(side_input, forward_input, 0).normalized()
-	skill_push = direction * 7.0
-	skill_time = 0.22
-	var touch_direction := direction
-	if touch_direction.is_zero_approx():
-		touch_direction = human_player.global_transform.basis.z * -1.0
-	ball.apply_central_impulse((touch_direction * 5.2 - ball.linear_velocity) * ball.mass)
-	if _nearest_opponent_distance(human_player) < 3.2:
-		match_rating = minf(10.0, match_rating + 0.08)
-		career_dribble_moves += 1
-	_set_message("Dribble move")
-	action_cooldown = 0.35
+	var offset := ball.global_position - human_player.global_position
+	offset.y = 0.0
+	if offset.length() > 1.55 or ball.global_position.y > 0.7:
+		return
+	move_start = human_player.global_position
+	move_direction = _relative_direction(side_input, forward_input, 0).normalized()
+	move_remaining = FEINT_SECONDS + CUT_SECONDS
+	move_defender = _nearest_opponent_to(move_start, 0)
+	move_gap = move_start.distance_to(move_defender.global_position) if move_defender else INF
+	move_started_behind = move_defender != null and (move_start - move_defender.global_position).dot(move_direction) < 0.0
+	# A stretched touch or a fast change of direction exposes the ball for longer.
+	var speed := human_player.velocity.length()
+	var turn := 1.0 - maxf(0.0, human_player.velocity.normalized().dot(move_direction))
+	move_exposure = clampf((offset.length() - 0.7) * 0.65 + speed * turn * 0.075, 0.0, 1.0)
+	dribble_touch_timer = move_remaining
+	action_cooldown = move_remaining + 0.16
+	human_player.velocity *= 0.12 if forward_input < 0.0 else 0.55
+	ball.linear_velocity *= 0.25
+	_set_message("Cut" if side_input != 0 else ("Burst" if forward_input > 0 else "Drag back"))
+
+func _advance_dribble_move(delta: float) -> void:
+	if move_remaining <= 0.0:
+		return
+	var winding_up := move_remaining > CUT_SECONDS
+	move_remaining = maxf(0.0, move_remaining - delta)
+	if winding_up and move_remaining <= CUT_SECONDS:
+		var forward := move_direction.z * attack_sign
+		var pace := 5.5 if forward > 0.0 else (2.8 if forward < 0.0 else 4.0)
+		human_player.velocity = move_direction * pace
+		ball.apply_central_impulse((move_direction * (pace + 0.9 + move_exposure) - ball.linear_velocity) * ball.mass)
+	if move_remaining == 0.0 and move_gap < 3.2 and move_defender != null:
+		var progress := (human_player.global_position - move_start).dot(move_direction)
+		var gap := human_player.global_position.distance_to(move_defender.global_position)
+		var finished_ahead := (human_player.global_position - move_defender.global_position).dot(move_direction) > 0.0
+		if progress > 0.45 and (gap > move_gap + 0.2 or (move_started_behind and finished_ahead)):
+			match_rating = minf(10.0, match_rating + 0.08)
+			career_dribble_moves += 1
+			_set_message("Dribble successful")
 
 func _tackle(sliding: bool) -> void:
 	if (action_cooldown > 0.0 and not sliding) or (holder != null and int(holder.get_meta("team")) == 0):
@@ -1169,6 +1209,9 @@ func _release_ball(velocity: Vector3, kicker: CharacterBody3D = null) -> void:
 		ball.linear_velocity = velocity + Vector3(kicker.velocity.x, 0.0, kicker.velocity.z) * 0.18
 
 func _set_holder(new_holder) -> void:
+	if new_holder != human_player:
+		move_remaining = 0.0
+		move_defender = null
 	var previous_holder := holder
 	var previous_touch_team := last_touch_team
 	holder = new_holder
@@ -1224,6 +1267,16 @@ func _resolve_possession() -> void:
 					action_cooldown = 0.28
 					return
 		for opponent in opponents:
+			if move_remaining > 0.0 and ball.global_position.y < 0.7:
+				var to_ball: Vector3 = ball.global_position - opponent.global_position
+				to_ball.y = 0.0
+				var defending: Resource = opponent.get_meta("attributes")
+				var control: Resource = human_player.get_meta("attributes")
+				var reach := clampf(0.68 + move_exposure * 0.35 + (defending.tackling - control.dribbling) * 0.003, 0.52, 1.15)
+				if to_ball.length_squared() <= reach * reach:
+					_set_holder(opponent)
+					_set_message("Dribble blocked")
+					return
 			if opponent.global_position.distance_to(ball.global_position) < 0.78:
 				_set_holder(opponent)
 				return
