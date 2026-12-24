@@ -66,5 +66,41 @@ func run() -> void:
 	Career.advance_one_day(state)
 	check(state.finances.agent_level == 1 and state.finances.sponsor_weekly_eur == 220, "Expiry changed signed deal")
 	check(state.finances.balance_eur == 0, "Unexpected automatic renewal")
+	check_expiry()
 	print("Transfer tests finished, failed = ", failed)
 	quit(1 if failed else 0)
+
+func check_expiry() -> void:
+	var state := Career.create_career("Expiry")
+	state.player.contract_years = 1
+	state.season_day = 364
+	state.day = 364
+	state.player.coach_trust = 77
+	var original: String = state.player.club_id
+	Career.advance_one_day(state)
+	check(state.pending_event.get("type") == "contract_expiry", "Missing renewal at rollover")
+	if not state.pending_event.has("alternative"):
+		check(false, "Missing free transfer")
+		return
+	var current: int = state.finances.balance_eur
+	var short := state.duplicate(true)
+	Career.resolve_event(short, "short")
+	check(short.player.contract_years == 1 and short.finances.balance_eur == current and short.finances.weekly_gross_wage_eur == 1600, "One-year terms")
+	Career.resolve_event(state, "negotiate")
+	var negotiated: int = state.pending_event.wage
+	Career.resolve_event(state, "compare")
+	Career.resolve_event(state, "bonus")
+	state = Career._normalise_loaded_state(JSON.parse_string(JSON.stringify(state)))
+	check(not state.pending_event.renewal and state.pending_event.alternative.wage == negotiated, "Offer state lost")
+	var leaving := state.duplicate(true)
+	Career.resolve_event(leaving, "accept")
+	check(leaving.player.club_id != original and leaving.transfer_log.back().fee == 0, "Free transfer charged fee")
+	Career.resolve_event(state, "compare")
+	Career.resolve_event(state, "accept")
+	Career.resolve_event(state, "accept")
+	check(state.player.club_id == original and state.player.coach_trust == 77 and state.transfer_log.is_empty(), "Renewal changed team")
+	check(state.player.contract_years == 3 and state.finances.weekly_gross_wage_eur == negotiated, "Renewal lost terms")
+	check(state.history.back().event == "renewal" and state.finances.balance_eur == current + state.history.back().net_bonus, "Renewal payout")
+	state.player.contract_years = 0
+	state = Career._normalise_loaded_state(JSON.parse_string(JSON.stringify(state)))
+	check(state.pending_event.get("type") == "contract_expiry", "Expired save not recovered")

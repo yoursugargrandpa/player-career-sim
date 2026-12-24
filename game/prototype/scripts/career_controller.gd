@@ -274,8 +274,11 @@ func _build_pending_event(state: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	page.add_child(row)
 	match str(event.type):
-		"transfer_offer":
+		"transfer_offer", "contract_expiry":
 			var offer_label := "轉會邀請" if not bool(event.get("negotiated", false)) else "談判後條件"
+			var expired := str(event.type) == "contract_expiry"
+			if expired:
+				offer_label = "留隊續約" if event.renewal else "自由轉會"
 			var terms := CareerEngine.transfer_terms(event)
 			_add_label_to(row, "%s  ·  %s  ·  %d 年  ·  週薪 €%d（現薪 €%d）" % [offer_label, event.club_name, event.years, event.wage, state.finances.weekly_gross_wage_eur], 17, Color("#e5c77b"))
 			_add_label("實領簽約金 €%d  ·  已扣經紀費 €%d  ·  剩餘 %d 次還價" % [terms.net_bonus, terms.agent_fee, terms.rounds], 15, Color("#c4d0cc"))
@@ -285,8 +288,16 @@ func _build_pending_event(state: Dictionary) -> void:
 				_add_button_to(row, "週薪提高至 €%d" % terms.next_wage, func(): CareerBridge.resolve_event("negotiate"); _refresh())
 			if terms.rounds > 0 and terms.bonus_raise > 0:
 				_add_button_to(row, "簽約金增加 €%d（扣費前）" % terms.bonus_raise, func(): CareerBridge.resolve_event("bonus"); _refresh())
-			_add_button_to(row, "接受轉會", func(): CareerBridge.resolve_event("accept"); _refresh())
-			_add_button_to(row, "婉拒", func(): CareerBridge.resolve_event("decline"); _refresh())
+			_add_button_to(row, "接受續約" if expired and event.renewal else "接受轉會", func(): CareerBridge.resolve_event("accept"); _refresh())
+			if expired:
+				if event.has("alternative"):
+					_add_button("比較另一份報價  ·  %s  ·  週薪 €%d" % [event.alternative.club_name, event.alternative.wage], func(): CareerBridge.resolve_event("compare"); _refresh())
+				if event.renewal:
+					_add_button("原薪留隊 1 年，不領簽約金", func(): CareerBridge.resolve_event("short"); _refresh())
+				else:
+					_add_label("免轉會費，換隊後教練信任重設為 40。", 14, Color("#e5c77b"))
+			else:
+				_add_button_to(row, "婉拒", func(): CareerBridge.resolve_event("decline"); _refresh())
 		"international_callup":
 			_add_label_to(row, "國家隊徵召：%s" % event.team, 17, Color("#e5c77b"))
 			_add_button_to(row, "接受徵召", func(): CareerBridge.resolve_event("accept"); _refresh())

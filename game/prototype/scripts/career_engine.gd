@@ -303,6 +303,7 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 	if not player.has("long_term_load"): player["long_term_load"] = 25.0
 	if not player.has("next_match_injury_risk_multiplier"): player["next_match_injury_risk_multiplier"] = 1.0
 	if not player.has("reputation"): player["reputation"] = 10.0
+	if not player.has("contract_years"): player["contract_years"] = 1
 	if str(player.get("nationality", "ENG")) not in VALID_COUNTRIES: player["nationality"] = "ENG"
 	if str(player.get("starting_country", "ENG")) not in VALID_COUNTRIES: player["starting_country"] = "ENG"
 	if str(player.get("position", "Forward")) not in VALID_POSITIONS: player["position"] = "Forward"
@@ -352,7 +353,7 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 			if club_id in league_teams[str(league_id)]:
 				found = true
 		if not found:
-			league_teams[str(club.get("league", 0))].append(club_id)
+			league_teams[str(int(club.get("league", 0)))].append(club_id)
 	state["league_teams"] = league_teams
 	state["clubs"] = saved_clubs
 	for club in saved_clubs:
@@ -404,6 +405,7 @@ static func _normalise_loaded_state(state: Dictionary) -> Dictionary:
 	if not event_state.has("season_counts"): event_state["season_counts"] = {}
 	state["event_state"] = event_state
 	state["schema_version"] = 7
+	_offer_expiring_contract(state)
 	return state
 
 static func _default_finances() -> Dictionary:
@@ -454,6 +456,7 @@ static func _create_league_fixtures(league_teams: Dictionary) -> Array:
 	return fixtures
 
 static func advance_one_day(state: Dictionary) -> void:
+	_offer_expiring_contract(state)
 	if not state["pending_event"].is_empty() or not state["pending_fixture"].is_empty():
 		return
 	state["day"] = int(state["day"]) + 1
@@ -875,6 +878,24 @@ static func _process_calendar_events(state: Dictionary) -> void:
 
 const COUNTER_COST := 20
 
+static func _offer_expiring_contract(state: Dictionary) -> void:
+	if int(state.player.contract_years) > 0 or not state.pending_event.is_empty() or not state.pending_fixture.is_empty():
+		return
+	var current := _club_by_id(state, str(state.player.club_id))
+	var peers: Array = state.league_teams[str(int(current.league))]
+	var index := peers.find(current.id)
+	var market := 1200 + int(state.player.age) * 100 + roundi(float(state.player.reputation) * 20.0)
+	var renewal := {"type": "contract_expiry", "renewal": true, "club_id": current.id, "club_name": current.name,
+		"wage": maxi(market, int(state.finances.weekly_gross_wage_eur)), "date": date_label(state)}
+	_prepare_transfer(state.finances, renewal)
+	if index >= 0 and peers.size() > 1:
+		var rival := _club_by_id(state, str(peers[(index + 1) % peers.size()]))
+		var alternative := {"type": "contract_expiry", "renewal": false, "club_id": rival.id, "club_name": rival.name,
+			"wage": roundi(market * 1.1), "date": date_label(state)}
+		_prepare_transfer(state.finances, alternative)
+		renewal["alternative"] = alternative
+	state.pending_event = renewal
+
 static func _prepare_transfer(finances: Dictionary, offer: Dictionary) -> void:
 	if offer.has("base_wage"):
 		return
@@ -911,21 +932,39 @@ static func resolve_event(state: Dictionary, choice: String) -> void:
 		return
 	var player: Dictionary = state["player"]
 	match str(event.type):
-		"transfer_offer":
+		"transfer_offer", "contract_expiry":
+			var expired := str(event.type) == "contract_expiry"
+			var renewing := expired and bool(event.renewal)
+			if expired and choice == "compare" and event.has("alternative"):
+				var other: Dictionary = event.alternative
+				event.erase("alternative")
+				other["alternative"] = event
+				state.pending_event = other
+				return
+			if expired and choice not in ["accept", "negotiate", "bonus", "short"]:
+				return
+			if choice == "short":
+				if not renewing:
+					return
+				event.wage = state.finances.weekly_gross_wage_eur
+				event.signing_bonus = 0
+				event.years = 1
 			_prepare_transfer(state.finances, event)
 			var terms := transfer_terms(event)
-			if choice == "accept":
+			if choice in ["accept", "short"]:
 				var old_club := str(player.club_id)
-				player.club_id = str(event.club_id)
-				player.youth_team_id = str(event.club_id) + "-u19"
-				player.coach_trust = 40.0
+				if not renewing:
+					player.club_id = str(event.club_id)
+					player.youth_team_id = str(event.club_id) + "-u19"
+					player.coach_trust = 40.0
 				player.contract_years = int(event.years)
 				state.finances.balance_eur = int(state.finances.balance_eur) + int(terms.net_bonus)
 				if terms.net_bonus > 0:
 					_append_finance_entry(state.finances, {"date": date_label(state), "type": "signing_bonus", "amount_eur": terms.net_bonus, "agent_fee_eur": terms.agent_fee})
 				state["finances"]["weekly_gross_wage_eur"] = maxi(0, int(event.wage))
-				state["transfer_log"].append({"date": date_label(state), "from": old_club, "to": str(event.club_id), "fee": 250000, "wage": int(event.wage), "years": event.years, "net_bonus": terms.net_bonus, "agent_fee": terms.agent_fee})
-				state["history"].append({"date": date_label(state), "event": "transfer", "club": str(event.club_name)})
+				if not renewing:
+					state["transfer_log"].append({"date": date_label(state), "from": old_club, "to": str(event.club_id), "fee": 0 if expired else 250000, "wage": int(event.wage), "years": event.years, "net_bonus": terms.net_bonus, "agent_fee": terms.agent_fee})
+				state["history"].append({"date": date_label(state), "event": "renewal" if renewing else "transfer", "club": str(event.club_name), "years": event.years, "wage": event.wage, "net_bonus": terms.net_bonus})
 			elif choice in ["negotiate", "bonus"]:
 				if terms.rounds <= 0:
 					return
@@ -1287,6 +1326,7 @@ static func _finish_season(state: Dictionary) -> void:
 		for youth_club_id in state["league_teams"][str(league_id)]:
 			state["youth_standings"][str(youth_club_id)] = _empty_standing()
 	state["player"]["contract_years"] = maxi(0, int(state["player"]["contract_years"]) - 1)
+	_offer_expiring_contract(state)
 	state["standings"] = {}
 	state["head_to_head"] = {}
 	for club in state["clubs"]:
