@@ -223,6 +223,15 @@ func simulate_unused_substitute() -> void:
 	CareerEngine.apply_player_match(state, fixture, for_goals, against_goals, 6.0, 0, {"background_scorers": result.scorers})
 	save_career()
 
+func simulate_manager_selected_match() -> void:
+	if state.is_empty() or state.pending_fixture.is_empty():
+		return
+	var fixture: Dictionary = state.pending_fixture
+	var result := CareerEngine.simulate_fixture(state, fixture)
+	var selection := CareerEngine.apply_manager_simulation(state, fixture, result.home, result.away, result.scorers)
+	state.history.back()["manager_selection"] = str(selection.role)
+	save_career()
+
 func match_player_attributes() -> Dictionary:
 	if state.is_empty():
 		return {}

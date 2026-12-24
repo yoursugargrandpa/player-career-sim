@@ -1034,6 +1034,41 @@ static func simulate_fixture(state: Dictionary, fixture: Dictionary) -> Dictiona
 	state["seed"] = rng.state
 	return {"home": home_goals, "away": away_goals, "scorers": scorer_lines}
 
+static func selection_forecast(state: Dictionary, fixture: Dictionary) -> Dictionary:
+	if int(state.player.injury_days) > 0:
+		return {"role": "injured", "minutes": 0, "score": -INF}
+	if str(fixture.get("competition", "")) == "youth_league" and int(state.player.age) >= 19:
+		return {"role": "ineligible", "minutes": 0, "score": -INF}
+	var club := _club_by_id(state, str(state.player.club_id))
+	var strength := (float(club.attack) + float(club.midfield) + float(club.defense)) / 3.0
+	if str(fixture.get("competition", "")) == "youth_league":
+		strength -= 8.0
+	var trust: float = float(state.player.coach_trust)
+	var fitness: float = float(state.player.fitness)
+	var sharpness: float = float(state.player.sharpness)
+	var score := (trust - 50.0) * 0.12 + (float(player_overall(state)) - strength) * 0.65
+	score += (fitness - 70.0) * 0.05 + (sharpness - 60.0) * 0.04
+	if str(state.get("coach_style", "strict")) == "strict" and trust < 50.0:
+		score -= 2.0
+	if str(state.get("coach_style", "strict")) == "youth" and int(state.player.age) < 20:
+		score += 3.0
+	var role := "starter" if score >= 3.5 else ("substitute" if score >= -4.0 else "unused")
+	var minutes := clampi(roundi(75.0 + score * 2.0), 60, 90) if role == "starter" else (clampi(roundi(22.0 + score * 1.5), 10, 35) if role == "substitute" else 0)
+	return {"role": role, "minutes": minutes, "score": snappedf(score, 0.1), "squad_strength": snappedf(strength, 0.1)}
+
+static func apply_manager_simulation(state: Dictionary, fixture: Dictionary, home_goals: int, away_goals: int, scorer_lines: Dictionary) -> Dictionary:
+	var selection := selection_forecast(state, fixture)
+	var club_id := str(state.player.club_id)
+	var is_home := str(fixture.home) == club_id
+	var goals_for := home_goals if is_home else away_goals
+	var goals_against := away_goals if is_home else home_goals
+	var minutes := int(selection.minutes)
+	var rating := 6.0
+	if minutes > 0:
+		rating = clampf(6.1 + clampf(float(goals_for - goals_against), -3.0, 3.0) * 0.18 + (float(state.player.coach_trust) - 50.0) * 0.006 + (float(player_overall(state)) - float(selection.squad_strength)) * 0.018, 4.0, 9.0)
+	apply_player_match(state, fixture, goals_for, goals_against, rating, minutes, {"goals": 0, "assists": 0, "background_scorers": scorer_lines, "selection_role": str(selection.role)})
+	return selection
+
 static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for: int, goals_against: int, rating: float, minutes: int, events: Dictionary = {}) -> void:
 	if str(fixture.competition) == "league":
 		for scheduled_fixture in state["fixtures"]:
@@ -1129,7 +1164,7 @@ static func apply_player_match(state: Dictionary, fixture: Dictionary, goals_for
 	state["seed"] = rng.state
 	state["pending_fixture"] = {}
 	var fixture_league_id := int(fixture.get("league_id", _club_by_id(state, str(fixture.home)).league))
-	state["history"].append({"date": date_label(state), "competition": competition_name(state, str(fixture.competition), fixture_league_id), "score": "%d-%d" % [goals_for, goals_against], "rating": snappedf(rating, 0.1), "minutes": minutes})
+	state["history"].append({"date": date_label(state), "competition": competition_name(state, str(fixture.competition), fixture_league_id), "score": "%d-%d" % [goals_for, goals_against], "rating": snappedf(rating, 0.1), "minutes": minutes, "selection_role": str(events.get("selection_role", "manual"))})
 	if str(fixture.competition) == "cup":
 		var winner := str(fixture.home) if home_goals > away_goals else str(fixture.away)
 		if home_goals == away_goals:
