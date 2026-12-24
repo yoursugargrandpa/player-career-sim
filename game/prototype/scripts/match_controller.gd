@@ -42,6 +42,7 @@ var away_score := 0
 var message := ""
 var message_time := 0.0
 var camera_mode := 0
+var zoom_steps: Array[int] = [0, 0]
 var skill_push := Vector3.ZERO
 var skill_time := 0.0
 var action_cooldown := 0.0
@@ -128,6 +129,11 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or event.echo:
 		return
 	var key: Key = event.physical_keycode
+	if event.pressed and key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_BACKSLASH]:
+		var mode := 1 if Input.is_physical_key_pressed(KEY_TAB) else camera_mode
+		var step := 1 if key == KEY_BRACKETRIGHT else -1
+		zoom_steps[mode] = 0 if key == KEY_BACKSLASH else clampi(zoom_steps[mode] + step, -3, 3)
+		return
 	if event.pressed and key == KEY_C:
 		camera_mode = 1 - camera_mode
 		return
@@ -1481,7 +1487,8 @@ func _update_camera() -> void:
 	broadcast_target.z = clampf(broadcast_target.z, -39.0, 39.0)
 	var desired_broadcast_position := broadcast_target + Vector3(0.0, 72.0, -25.0)
 	var distance_to_goal := minf(absf(FIELD_HALF_LENGTH - absf(ball.global_position.z)), 30.0)
-	broadcast_camera.fov = lerpf(45.0, 53.0, clampf((distance_to_goal - 5.0) / 25.0, 0.0, 1.0))
+	follow_camera.fov = 62.0 - zoom_steps[1] * 3.0
+	broadcast_camera.fov = -zoom_steps[0] * 3.0 + lerpf(45.0, 53.0, clampf((distance_to_goal - 5.0) / 25.0, 0.0, 1.0))
 	broadcast_camera.global_position = broadcast_camera.global_position.lerp(desired_broadcast_position, 0.035)
 	broadcast_camera.look_at(broadcast_target, Vector3.UP)
 	var attack := _team_attack_sign(0)
